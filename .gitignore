@@ -67,3 +67,10 @@ logs/*/*.log
 !logs/website/.gitkeep
 !logs/database/.gitkeep
 !logs/errors/.gitkeep
+
+# Agent Service secrets & local runtime
+agent_service/.env
+agent_service/.venv/
+agent_service/__pycache__/
+*.sqlite3
+*.db
