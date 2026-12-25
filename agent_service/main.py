@@ -46,6 +46,24 @@ def update_lead_in_db(lead_id: int, status: str, fit_score: int, service_match: 
 def health_check():
     return {"status": "ok", "db_exists": DB_PATH.exists()}
 
+@app.get("/leads/pending")
+def get_pending_leads(limit: int = 10):
+    if not DB_PATH.exists():
+        return {"leads": []}
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """
+            SELECT id AS lead_id, name, category, location,
+                   website, instagram, facebook, linkedin, rating, reviews
+            FROM businesses
+            WHERE agent_status = 'PENDING'
+            ORDER BY reviews DESC, rating DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return {"leads": [dict(row) for row in rows]}
 
 @app.post("/analyze-lead")
 def analyze_lead(req: AnalyzeLeadRequest):

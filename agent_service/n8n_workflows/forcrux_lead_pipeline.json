@@ -1,5 +1,5 @@
 {
-  "name": "My workflow",
+  "name": "forcrux_lead_pipeline",
   "nodes": [
     {
       "parameters": {},
@@ -14,83 +14,6 @@
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "5ac60168-4711-4094-b2ff-c8d427de325d",
-              "name": "lead_id",
-              "value": 999,
-              "type": "number"
-            },
-            {
-              "id": "1ae3e4eb-366c-4180-be8c-8dfe08460a30",
-              "name": "name",
-              "value": "SmileCraft Dental Studio",
-              "type": "string"
-            },
-            {
-              "id": "10d7a786-c7e9-4c94-818d-be26e4d56830",
-              "name": "category",
-              "value": "Dental Clinic",
-              "type": "string"
-            },
-            {
-              "id": "725c8a26-e806-4f2c-86d5-e8068587a1b8",
-              "name": "location",
-              "value": "Porur, Chennai",
-              "type": "string"
-            },
-            {
-              "id": "4c326992-5342-48c0-a683-eb5fbd76dd20",
-              "name": "website",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "84ec19ce-b078-416e-8a82-5c09dd9bae55",
-              "name": "instagram",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "aaf749be-aed4-492b-92a2-4c2766a9f2f3",
-              "name": "facebook",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "5e132662-7250-413d-815b-b7bcce6d4619",
-              "name": "linkedin",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "439d79d3-3512-4e29-9fd0-d7b848d75203",
-              "name": "rating",
-              "value": 4.8,
-              "type": "number"
-            },
-            {
-              "id": "3513ce61-02d4-4432-a298-75cf98b41530",
-              "name": "reviews",
-              "value": 142,
-              "type": "number"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.5,
-      "position": [
-        -352,
-        -80
-      ],
-      "id": "4ebbd504-d69a-40b6-9948-2e7774bc867c",
-      "name": "Edit Fields"
-    },
-    {
-      "parameters": {
         "method": "POST",
         "url": "http://host.docker.internal:8000/analyze-lead",
         "sendBody": true,
@@ -101,7 +24,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        -128,
+        96,
         -80
       ],
       "id": "c5606c70-af51-4542-a440-e42520298312",
@@ -134,7 +57,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        96,
+        320,
         -80
       ],
       "id": "08d10c15-3c24-4ee2-8c8b-585c158a42ba",
@@ -142,10 +65,38 @@
     },
     {
       "parameters": {
+        "url": "http://host.docker.internal:8000/leads/pending?limit=5",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -352,
+        -80
+      ],
+      "id": "be691c51-4666-4bc2-805d-e6f4574f653d",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "leads",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        -128,
+        -80
+      ],
+      "id": "a62adcc5-daad-45c1-b81f-fb90d1563261",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "b52ddfae-7f2b-41f2-bab6-72250b196ab9",
+              "id": "62519fbb-0261-4542-ba64-6871edd89954",
               "name": "alert_message",
               "value": "=🔥 High-Fit Lead: {{ $json.name }} ({{ $json.fit_score }}/10) Services: {{ $json.service_match.join(', ') }}  WhatsApp Hook: {{ $json.outreach_draft.whatsapp_hook }}  Email Subject: {{ $json.outreach_draft.subject }} Email Body: {{ $json.outreach_draft.email_body }}",
               "type": "string"
@@ -157,11 +108,11 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        320,
+        544,
         -176
       ],
-      "id": "4ef0fe0c-380e-4957-b345-9d08cbe388df",
-      "name": "Edit Fields1"
+      "id": "4a5d0201-b6fd-4c0c-a754-8144f1f0465c",
+      "name": "Edit Fields"
     }
   ],
   "pinData": {},
@@ -170,18 +121,7 @@
       "main": [
         [
           {
-            "node": "Edit Fields",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Edit Fields": {
-      "main": [
-        [
-          {
-            "node": "HTTP Request",
+            "node": "HTTP Request1",
             "type": "main",
             "index": 0
           }
@@ -203,7 +143,29 @@
       "main": [
         [
           {
-            "node": "Edit Fields1",
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
             "type": "main",
             "index": 0
           }
@@ -216,7 +178,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "3d3cf593-2bbd-422a-b88a-5c05b79b07d1",
+  "versionId": "5994c239-80a5-4b4f-8e19-a82e21e62b1f",
   "meta": {
     "instanceId": "4d76039509770cda7b89dc3f8babdfc157a69fa1d4a23b53c92b9202d495eb86"
   },
