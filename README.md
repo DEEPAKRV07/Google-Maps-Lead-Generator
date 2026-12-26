@@ -1,17 +1,20 @@
 # 🚀 Google-Maps-Lead-Generator v2.0.0 Enterprise Lead Platform
 
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![Playwright](https://img.shields.io/badge/Playwright-v1.40%2B-green.svg)](https://playwright.dev/python/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Microservice-009688.svg)](https://fastapi.tiangolo.com/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-Agentic%20RAG-orange.svg)](https://langchain-ai.github.io/langgraph/)
 [![SQLite](https://img.shields.io/badge/Database-SQLite%203-003B57.svg)](https://www.sqlite.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Release: v2.0.0](https://img.shields.io/badge/Release-v2.0.0-brightgreen.svg)](https://github.com/DEEPAKRV07/Google-Maps-Lead-Generator/releases/tag/v2.0.0)
 
-**Google-Maps-Lead-Generator** is a production-grade, enterprise-scale business lead generation, prioritization, and intelligence platform. Built on Playwright, SQLite Master DB, multithreaded contact crawlers, and AI digital gap analysis engines, it harvests Google Maps businesses and enriches them with contact details, priority scores, dual HTML/Excel dashboards, and multi-CRM export formats.
+**Google-Maps-Lead-Generator** is a production-grade, enterprise-scale business lead generation, prioritization, and autonomous AI qualification platform. Built on **Playwright**, **SQLite Master DB**, multithreaded contact crawlers, and a decoupled **FastAPI + LangGraph + Qdrant RAG + n8n** agent microservice, it harvests Google Maps businesses, filters low-signal leads deterministically, scores high-value prospects with Gemini, and dispatches live **Telegram** outreach alerts automatically.
 
 ---
 
 ## 🌟 Key Platform Features
 
+### Scraper & Enrichment Engine (v2.0.0 Core)
 - **Single-Command Automated Pipeline**: Running `python lead_generator.py` executes scraping, database persistence, website contact extraction, prioritization, dashboards, CRM exports, and AI analysis automatically in a single command.
 - **SQLite Master Source of Truth (`database/db.sqlite3`)**: Zero-RAM relational database storing raw/processed leads, queue states, session audits, and business history trends.
 - **Granular Item-Level Resume**: Resumes interruptions at the exact business item index (`Category → Location → Business Index → Item State`).
@@ -21,6 +24,14 @@
 - **FORCRUX AI Website Need & Pitch Analysis (`ai_analyzer.py`)**: Computes explainable confidence scores, digital gap reasons (missing SSL, outdated UI, no social media), and pitch recommendations in `outputs/ai_lead_pitches.xlsx`.
 - **Adaptive Delays & Anti-Detection Fingerprinting (`antidetect.py`)**: User-Agent rotation, viewport randomization, smooth human scroll simulation, and latency-based dynamic pacing.
 - **Optional Proxy Manager (`proxy_manager.py`)**: Proxy pool rotation with health checks and cooldowns (`PROXY_ENABLED = False` default).
+
+### Agentic Qualification & Outreach Microservice (`agent_service/`)
+- **Deterministic Pre-Filter (`migrate_and_filter.py`)**: Filters out low-signal categories (e.g., Bunk Shops) in SQLite before calling any LLM, protecting API quotas.
+- **Decoupled FastAPI Service (`main.py`)**: Exposes `GET /health`, `GET /leads/pending`, and `POST /analyze-lead` with strict Pydantic structured outputs.
+- **LangGraph State Machine (`graph.py`)**: Multi-step agent workflow (`researcher → scorer → writer`) powered by **Gemini 3.5-flash-lite** that assigns a `1–10` fit score, matches FORCRUX services, and drafts personalized **WhatsApp hooks** and **Email outreach**.
+- **Local RAG Memory (`rag_pipeline.py`)**: Scrapes and chunks lead websites into **Qdrant** using local **Ollama** embeddings (`nomic-embed-text`).
+- **Automated n8n Orchestration (`n8n_workflows/forcrux_lead_pipeline.json`)**: Dockerized **Schedule Trigger** pulls `PENDING` leads, splits items, calls FastAPI, evaluates score thresholds, and fires live **Telegram Bot** alerts for high-fit leads.
+- **Automated Test Suite (`test_agent.py`)**: `pytest` suite verifying pre-filter rules, API health, and structured LLM output schemas (6/6 passing).
 
 ---
 
@@ -36,28 +47,28 @@ SQLite Master Database (database/db.sqlite3 - Source of Truth)
       ├── Item-Level Granular Resume Engine (resume_state Table)
       ├── Processed Master Leads (Businesses & BusinessHistory Tables)
       │
-      ├───────────────────────────────┬──────────────────────────────┐
-      │                               │                              │
-      ▼                               ▼                              ▼
-Prioritizer Engine            Dashboard Engine              Export Engine
-(Scoring & Ranking)        (Excel & HTML Dashboard)     (Full, CRM, AI Pitches)
-      │                               │                              │
-      └───────────────────────────────┴──────────────────────────────┘
-                                      │
-                                      ▼
-                      Outputs Directory (outputs/)
-                      ├── all_leads.xlsx
-                      ├── all_leads_prioritized.xlsx
-                      ├── top_25_leads.xlsx
-                      ├── top_50_leads.xlsx
-                      ├── top_100_leads.xlsx
-                      ├── summary.xlsx
-                      ├── dashboard.html
-                      ├── ai_lead_pitches.xlsx
-                      ├── duplicates.xlsx
-                      ├── failed_leads.xlsx
-                      ├── leads.txt
-                      └── CRM_Exports/ (HubSpot, Zoho, Salesforce)
+      ├───────────────────────────────┬──────────────────────────────┬────────────────────────────────┐
+      │                               │                              │                                │
+      ▼                               ▼                              ▼                                ▼
+Prioritizer Engine            Dashboard Engine              Export Engine                 agent_service/ (Agentic RAG)
+(Scoring & Ranking)        (Excel & HTML Dashboard)     (Full, CRM, AI Pitches)           migrate_and_filter.py
+      │                               │                              │                                │
+      └───────────────────────────────┴──────────────────────────────┘                                ▼
+                                      │                                                    n8n (Schedule Trigger)
+                                      ▼                                                               │
+                      Outputs Directory (outputs/)                                                    ├──► GET /leads/pending
+                      ├── all_leads.xlsx                                                              ├──► Split Out (1 item/lead)
+                      ├── all_leads_prioritized.xlsx                                                  ├──► POST /analyze-lead (FastAPI)
+                      ├── top_25_leads.xlsx                                                           │        │
+                      ├── top_50_leads.xlsx                                                           │        ▼
+                      ├── top_100_leads.xlsx                                                          │    LangGraph + Qdrant RAG
+                      ├── summary.xlsx                                                                │    + Ollama + Gemini 3.5-flash-lite
+                      ├── dashboard.html                                                              │
+                      ├── ai_lead_pitches.xlsx                                                        └──► If (should_alert == true)
+                      ├── duplicates.xlsx                                                                      │
+                      ├── failed_leads.xlsx                                                                    ▼
+                      ├── leads.txt                                                                   Telegram Bot Live Alert
+                      └── CRM_Exports/ (HubSpot, Zoho, Salesforce)                                    (Score, Services, WA Hook, Email)
 ```
 
 ---
@@ -80,6 +91,18 @@ Google-Maps-Lead-Generator/
 ├── config.py                  # Central configuration file
 ├── categories.txt             # Target business categories file
 ├── locations.txt              # Target geographic locations file
+│
+├── agent_service/             # Decoupled AI Qualification & Automation Microservice
+│   ├── docker-compose.yml     # n8n + Qdrant infrastructure (D:\docker_data\ persistence)
+│   ├── main.py                # FastAPI server (/health, /leads/pending, /analyze-lead)
+│   ├── graph.py               # LangGraph state machine & Gemini structured outputs
+│   ├── rag_pipeline.py        # Website chunking + Ollama embeddings + Qdrant indexing
+│   ├── migrate_and_filter.py  # Deterministic SQLite schema migration & pre-filter
+│   ├── test_agent.py          # Pytest verification suite (6/6 tests)
+│   ├── requirements.txt       # Frozen microservice dependencies
+│   ├── .env.example           # Environment variable template (no secrets)
+│   └── n8n_workflows/
+│       └── forcrux_lead_pipeline.json  # Published n8n workflow (Schedule → FastAPI → Telegram)
 │
 ├── database/                  # Master Relational Storage
 │   ├── db.sqlite3             # SQLite master database file
@@ -110,11 +133,11 @@ Google-Maps-Lead-Generator/
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/DEEPAKRV07/Google-Maps-Lead-Generator.git
+git clone [https://github.com/DEEPAKRV07/Google-Maps-Lead-Generator.git](https://github.com/DEEPAKRV07/Google-Maps-Lead-Generator.git)
 cd Google-Maps-Lead-Generator
 ```
 
-### 2. Install Dependencies
+### 2. Install Scraper Dependencies
 ```bash
 pip install -r requirements.txt
 playwright install chromium
@@ -124,13 +147,14 @@ playwright install chromium
 
 ## 🚀 Running the Platform
 
-To execute the full automated pipeline, run a single command:
+### A. Lead Generation & Enrichment (`lead_generator.py`)
+To execute the full automated scraping and export pipeline, run a single command:
 
 ```bash
 python lead_generator.py
 ```
 
-This single command automatically:
+This automatically:
 1. Initializes SQLite Master DB (`database/db.sqlite3`) and applies migrations.
 2. Restores item-level granular resume state.
 3. Harvests Google Maps search feeds while skipping duplicate URLs.
@@ -143,9 +167,51 @@ This single command automatically:
 
 ---
 
+### B. Autonomous Agent Service & Telegram Alerts (`agent_service/`)
+
+1. **Start Docker infrastructure (n8n + Qdrant):**
+   ```powershell
+   cd agent_service
+   docker compose up -d
+   ```
+   *(Ensure Ollama is running with `nomic-embed-text` pulled locally.)*
+
+2. **Create virtual environment & install dependencies:**
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   ```
+
+3. **Configure environment variables:**
+   Copy `.env.example` to `.env` and add your `GOOGLE_API_KEY`.
+
+4. **Run the deterministic pre-filter:**
+   ```powershell
+   python migrate_and_filter.py
+   ```
+
+5. **Start the FastAPI microservice:**
+   ```powershell
+   .\.venv\Scripts\uvicorn.exe main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+
+6. **Import & publish the n8n workflow:**
+   - Open `http://localhost:5678`
+   - Click `•••` → **Import JSON** and select `agent_service/n8n_workflows/forcrux_lead_pipeline.json`
+   - Add your Telegram Bot token (from `@BotFather`) and your numeric `Chat ID` inside the **Send a text message** node
+   - Toggle **Published / Active** ON
+
+7. **Verify with the test suite:**
+   ```powershell
+   .\.venv\Scripts\pytest.exe test_agent.py -v
+   ```
+
+---
+
 ## 🔧 Configuration (`config.py`)
 
-All system parameters can be customized in `config.py`:
+All scraper parameters can be customized in `config.py`:
 
 ```python
 # WORKER POOL & MULTITHREADING
