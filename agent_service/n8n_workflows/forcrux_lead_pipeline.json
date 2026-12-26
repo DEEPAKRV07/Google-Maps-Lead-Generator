@@ -2,17 +2,6 @@
   "name": "forcrux_lead_pipeline",
   "nodes": [
     {
-      "parameters": {},
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [
-        -576,
-        -80
-      ],
-      "id": "587c9c8f-4169-40c2-9343-e26d3711392e",
-      "name": "When clicking ‘Execute workflow’"
-    },
-    {
       "parameters": {
         "method": "POST",
         "url": "http://host.docker.internal:8000/analyze-lead",
@@ -24,7 +13,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        96,
+        16,
         -80
       ],
       "id": "c5606c70-af51-4542-a440-e42520298312",
@@ -57,7 +46,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        320,
+        240,
         -80
       ],
       "id": "08d10c15-3c24-4ee2-8c8b-585c158a42ba",
@@ -85,7 +74,7 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1.1,
       "position": [
-        -128,
+        -160,
         -80
       ],
       "id": "a62adcc5-daad-45c1-b81f-fb90d1563261",
@@ -93,41 +82,49 @@
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
+        "chatId": "6011212331",
+        "text": "=🔥 High-Fit Lead: {{ $json.name }} ({{ $json.fit_score }}/10)\nServices: {{ $json.service_match.join(', ') }}\n\nWhatsApp Hook:\n{{ $json.outreach_draft.whatsapp_hook }}\n\nEmail Subject: {{ $json.outreach_draft.subject }}\nEmail Body:\n{{ $json.outreach_draft.email_body }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        432,
+        -208
+      ],
+      "id": "6057d949-8b07-45b3-9593-02f182106a05",
+      "name": "Send a text message",
+      "webhookId": "1dbdd770-f269-4ba0-a1f0-ce9492b2210b",
+      "credentials": {
+        "telegramApi": {
+          "id": "P0AjYItkGLZ3gkCC",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
             {
-              "id": "62519fbb-0261-4542-ba64-6871edd89954",
-              "name": "alert_message",
-              "value": "=🔥 High-Fit Lead: {{ $json.name }} ({{ $json.fit_score }}/10) Services: {{ $json.service_match.join(', ') }}  WhatsApp Hook: {{ $json.outreach_draft.whatsapp_hook }}  Email Subject: {{ $json.outreach_draft.subject }} Email Body: {{ $json.outreach_draft.email_body }}",
-              "type": "string"
+              "field": "minutes",
+              "minutesInterval": 15
             }
           ]
-        },
-        "options": {}
+        }
       },
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.5,
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
       "position": [
-        544,
-        -176
+        -528,
+        -80
       ],
-      "id": "4a5d0201-b6fd-4c0c-a754-8144f1f0465c",
-      "name": "Edit Fields"
+      "id": "e366f23f-5889-4039-ac10-b87e3aedd545",
+      "name": "Schedule Trigger"
     }
   ],
   "pinData": {},
   "connections": {
-    "When clicking ‘Execute workflow’": {
-      "main": [
-        [
-          {
-            "node": "HTTP Request1",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "HTTP Request": {
       "main": [
         [
@@ -143,7 +140,7 @@
       "main": [
         [
           {
-            "node": "Edit Fields",
+            "node": "Send a text message",
             "type": "main",
             "index": 0
           }
@@ -171,15 +168,32 @@
           }
         ]
       ]
+    },
+    "Send a text message": {
+      "main": [
+        []
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
-  "active": false,
+  "active": true,
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "5994c239-80a5-4b4f-8e19-a82e21e62b1f",
+  "versionId": "d8862722-cee4-46cd-b20e-da77ecde5744",
   "meta": {
+    "templateCredsSetupCompleted": true,
     "instanceId": "4d76039509770cda7b89dc3f8babdfc157a69fa1d4a23b53c92b9202d495eb86"
   },
   "nodeGroups": [],
