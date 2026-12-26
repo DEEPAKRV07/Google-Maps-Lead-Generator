@@ -1,0 +1,17 @@
+**
+!agent_service/*.py
+!agent_service/requirements.txt
+!agent_service/static/**
+!agent_service/outreach/*.py
+!database/schema.sql
+!database/upgrade.py
+!database/db.py
+!database/migrations/*.sql
+!requirements.txt
+!/*.py
+!providers/*.py
+!providers/google_maps/*.py
+!categories.txt
+!locations.txt
+!scripts/backup_sqlite.sh
+agent_service/test_*.py

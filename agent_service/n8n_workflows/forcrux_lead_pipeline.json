@@ -3,12 +3,112 @@
   "nodes": [
     {
       "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -880,
+        -80
+      ],
+      "id": "e366f23f-5889-4039-ac10-b87e3aedd545",
+      "name": "Schedule Trigger"
+    },
+    {
+      "id": "e6f15fd6-d274-44f8-bd47-e25f734e4c63",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "name": "Filter Leads",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      },
+      "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:8000/analyze-lead",
+        "url": "http://agent_service:8000/leads/filter",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "position": [
+        -656,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://agent_service:8000/leads/pending?limit=10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -432,
+        -80
+      ],
+      "id": "be691c51-4666-4bc2-805d-e6f4574f653d",
+      "name": "Fetch Pending Leads",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "leads",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        -208,
+        -80
+      ],
+      "id": "a62adcc5-daad-45c1-b81f-fb90d1563261",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://agent_service:8000/analyze-lead",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"lead_id\": {{ $json.lead_id }},\n  \"name\": \"{{ $json.name }}\",\n  \"category\": \"{{ $json.category }}\",\n  \"location\": \"{{ $json.location }}\",\n  \"website\": \"{{ $json.website }}\",\n  \"instagram\": \"{{ $json.instagram }}\",\n  \"facebook\": \"{{ $json.facebook }}\",\n  \"linkedin\": \"{{ $json.linkedin }}\",\n  \"rating\": {{ $json.rating }},\n  \"reviews\": {{ $json.reviews }}\n}",
-        "options": {}
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -17,7 +117,13 @@
         -80
       ],
       "id": "c5606c70-af51-4542-a440-e42520298312",
-      "name": "HTTP Request"
+      "name": "Analyze Lead",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      }
     },
     {
       "parameters": {
@@ -54,78 +160,95 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8000/leads/pending?limit=5",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        -352,
-        -80
-      ],
-      "id": "be691c51-4666-4bc2-805d-e6f4574f653d",
-      "name": "HTTP Request1"
-    },
-    {
-      "parameters": {
-        "fieldToSplitOut": "leads",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.splitOut",
-      "typeVersion": 1.1,
-      "position": [
-        -160,
-        -80
-      ],
-      "id": "a62adcc5-daad-45c1-b81f-fb90d1563261",
-      "name": "Split Out"
-    },
-    {
-      "parameters": {
-        "chatId": "6011212331",
-        "text": "=🔥 High-Fit Lead: {{ $json.name }} ({{ $json.fit_score }}/10)\nServices: {{ $json.service_match.join(', ') }}\n\nWhatsApp Hook:\n{{ $json.outreach_draft.whatsapp_hook }}\n\nEmail Subject: {{ $json.outreach_draft.subject }}\nEmail Body:\n{{ $json.outreach_draft.email_body }}",
-        "additionalFields": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "={{ (() => {\n  const lead = $json;\n  const draft = lead.outreach_draft || {};\n  const link = lead.whatsapp_url || '';\n  const hook = (draft.whatsapp_hook || '').replace('\\n' + link, '');\n  const safe = (value, limit) => {\n    const raw = String(value || 'None listed');\n    const short = raw.length > limit ? raw.slice(0, limit - 1) + '…' : raw;\n    return short.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\n  };\n  return [\n    '<b>High-fit lead #' + lead.lead_id + '</b>  ' + safe(lead.name, 160),\n    '<b>Score</b>  ' + lead.fit_score + '/10',\n    '<b>Services</b>  ' + safe((lead.service_match || []).join(', ').replaceAll('_', ' '), 180),\n    '\\n<b>What they lack</b>\\n' + safe(lead.what_they_lack, 850),\n    '\\n<b>Pitch</b>\\n' + safe(lead.pitch_statement, 400),\n    '\\n<b>WhatsApp hook</b>\\n' + safe(hook, 420),\n    link.startsWith('https://wa.me/') ? '<a href=\"' + safe(link, link.length) + '\">Open WhatsApp draft</a>' : '',\n    '\\n<b>Email subject</b>  ' + safe(draft.subject, 180),\n    '<b>Email body</b>\\n' + safe(draft.email_body, 1400)\n  ].filter(Boolean).join('\\n');\n})() }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true,
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.3,
       "position": [
-        432,
+        464,
         -208
       ],
       "id": "6057d949-8b07-45b3-9593-02f182106a05",
       "name": "Send a text message",
-      "webhookId": "1dbdd770-f269-4ba0-a1f0-ce9492b2210b",
       "credentials": {
         "telegramApi": {
-          "id": "P0AjYItkGLZ3gkCC",
-          "name": "Telegram account"
+          "id": null,
+          "name": "FORCRUX Telegram"
         }
       }
     },
     {
       "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "field": "minutes",
-              "minutesInterval": 15
-            }
-          ]
-        }
+        "content": "## Setup and optional handoff\nAssign the same **Header Auth** credential to all three HTTP requests. Use **X-Team-Token** with the value of TEAM_ACCESS_TOKEN. Select the Telegram credential and replace the chat ID before publishing.\n\n**Approve / Skip** — Connect a separate Telegram Trigger for callback queries to a sender and chat allowlist, then an HTTP Request. Use **POST /leads/{lead_id}/feedback** with the team credential and a JSON decision of APPROVED or SKIPPED. Keep secrets out of button data.\n\n**Website forms** — From your trusted website backend call **POST /webhooks/contact-form** with **X-API-Key** set to INGEST_API_KEY. The next scheduled filter picks up new enquiries.",
+        "height": 340,
+        "width": 760,
+        "color": 5
       },
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.4,
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        -528,
-        -80
+        -496,
+        112
       ],
-      "id": "e366f23f-5889-4039-ac10-b87e3aedd545",
-      "name": "Schedule Trigger"
+      "id": "d6b1e640-2a31-41ab-ba45-24fa595504f4",
+      "name": "Setup and optional handoff"
     }
   ],
   "pinData": {},
   "connections": {
-    "HTTP Request": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Filter Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Leads": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending Leads": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Analyze Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Lead": {
       "main": [
         [
           {
@@ -144,59 +267,18 @@
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "HTTP Request1": {
-      "main": [
-        [
-          {
-            "node": "Split Out",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Split Out": {
-      "main": [
-        [
-          {
-            "node": "HTTP Request",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Send a text message": {
-      "main": [
+        ],
         []
-      ]
-    },
-    "Schedule Trigger": {
-      "main": [
-        [
-          {
-            "node": "HTTP Request1",
-            "type": "main",
-            "index": 0
-          }
-        ]
       ]
     }
   },
-  "active": true,
+  "active": false,
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate"
+    "binaryMode": "separate",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none"
   },
-  "versionId": "d8862722-cee4-46cd-b20e-da77ecde5744",
-  "meta": {
-    "templateCredsSetupCompleted": true,
-    "instanceId": "4d76039509770cda7b89dc3f8babdfc157a69fa1d4a23b53c92b9202d495eb86"
-  },
-  "nodeGroups": [],
-  "id": "7rZsTyxBBwCCKPci",
   "tags": []
 }

@@ -27,7 +27,7 @@ def get_qdrant_client() -> QdrantClient:
 
 def get_vector_store() -> QdrantVectorStore:
     client = get_qdrant_client()
-    embeddings = OllamaEmbeddings(model=OLLAMA_MODEL)
+    embeddings = OllamaEmbeddings(model=OLLAMA_MODEL, base_url=os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434", client_kwargs={"timeout": 8})
     return QdrantVectorStore(
         client=client,
         collection_name=COLLECTION_NAME,
@@ -57,7 +57,10 @@ def scrape_business_site(base_url: str, max_pages: int = 3) -> str:
         visited.add(url)
 
         try:
-            resp = requests.get(url, headers=headers, timeout=10)
+            from public_web import public_url
+            if not public_url(url):
+                continue
+            resp = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
             if resp.status_code != 200 or "text/html" not in resp.headers.get("Content-Type", ""):
                 continue
         except requests.RequestException:

@@ -1,10 +1,23 @@
 services:
+  mailpit:
+    image: axllent/mailpit:latest
+    mem_limit: 128m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
   n8n:
     image: n8nio/n8n:latest
-    container_name: forcrux-n8n
+    container_name: ${N8N_CONTAINER_NAME:-forcrux-n8n}
     restart: unless-stopped
     ports:
-      - "5678:5678"
+      - "127.0.0.1:5678:5678"
     environment:
       - N8N_HOST=localhost
       - N8N_PORT=5678
@@ -14,15 +27,61 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - D:/docker_data/n8n:/home/node/.n8n
-      - D:/My_Projects/Google-Maps-Lead-Generator:/data/repo
+      - ${N8N_DATA_DIR:-D:/docker_data/n8n}:/home/node/.n8n
+      - ../database:/data/repo/database:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
 
   qdrant:
     image: qdrant/qdrant:latest
-    container_name: forcrux-qdrant
+    container_name: ${QDRANT_CONTAINER_NAME:-forcrux-qdrant}
     restart: unless-stopped
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
-      - D:/docker_data/qdrant:/qdrant/storage
+      - ${QDRANT_DATA_DIR:-D:/docker_data/qdrant}:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  agent_service:
+    build:
+      context: ..
+      dockerfile: agent_service/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      DATABASE_URL: sqlite:////data/db.sqlite3
+      TEST_MODE: ${TEST_MODE:-true}
+      TEST_EMAIL_ALLOWLIST: ${TEST_EMAIL_ALLOWLIST:-}
+      EMAIL_SANDBOX_FALLBACK: ${EMAIL_SANDBOX_FALLBACK:-true}
+      MAILPIT_SMTP_HOST: ${MAILPIT_SMTP_HOST:-mailpit}
+      MAILPIT_SMTP_PORT: ${MAILPIT_SMTP_PORT:-1025}
+      MAILPIT_API_URL: ${MAILPIT_API_URL:-http://mailpit:8025}
+      WHATSAPP_MODE: ${WHATSAPP_MODE:-simulator}
+      WHATSAPP_API_BASE_URL: ${WHATSAPP_API_BASE_URL:-}
+      QDRANT_URL: http://qdrant:6333
+      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ../database:/data
+      - ../categories.txt:/srv/categories.txt:ro
+      - ../locations.txt:/srv/locations.txt:ro
+    shm_size: 512m
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 6

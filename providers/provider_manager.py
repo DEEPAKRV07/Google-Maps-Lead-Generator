@@ -3,11 +3,13 @@ Plugin Provider Registry & Manager (providers/provider_manager.py)
 Manages dynamic loading of lead generation provider plugins.
 """
 
-import logger
+from providers.imports import ImportProvider
 from providers.google_maps.plugin import GoogleMapsProvider
 
 PROVIDERS = {
-    "google_maps": GoogleMapsProvider()
+    "google_maps": GoogleMapsProvider(),
+    "manual_social": ImportProvider("MANUAL_SOCIAL"),
+    "directory_seo": ImportProvider("DIRECTORY_SEO"),
 }
 
 

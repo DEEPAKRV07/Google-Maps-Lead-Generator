@@ -8,14 +8,16 @@ import sqlite3
 import shutil
 from datetime import datetime
 import logger
+from database.upgrade import SEO_COLUMNS, database_path, ensure_columns
+from lead_signals import save_signals
 
 DB_DIR = "database"
-DB_FILE = os.path.join(DB_DIR, "db.sqlite3")
-SCHEMA_FILE = os.path.join(DB_DIR, "schema.sql")
-MIGRATIONS_DIR = os.path.join(DB_DIR, "migrations")
+DB_FILE = str(database_path())
+SCHEMA_FILE = os.path.join(os.path.dirname(__file__), "schema.sql")
+MIGRATIONS_DIR = os.path.join(os.path.dirname(__file__), "migrations")
 BACKUPS_DIR = os.path.join(DB_DIR, "backups")
 
-for folder in [DB_DIR, MIGRATIONS_DIR, BACKUPS_DIR]:
+for folder in [DB_DIR, BACKUPS_DIR]:
     os.makedirs(folder, exist_ok=True)
 
 
@@ -46,6 +48,7 @@ def init_db():
                 with open(m_path, 'r', encoding='utf-8') as f:
                     cursor.executescript(f.read())
 
+        ensure_columns(conn)
         conn.commit()
         conn.close()
         logger.info("database", f"SQLite Master DB initialized: {DB_FILE}")
@@ -108,11 +111,13 @@ def save_business_to_db(lead):
                 facebook=excluded.facebook,
                 instagram=excluded.instagram,
                 linkedin=excluded.linkedin,
+                twitter=excluded.twitter,
+                contact_form=excluded.contact_form,
                 rating=excluded.rating,
                 reviews=excluded.reviews,
                 website_status=excluded.website_status,
                 notes=excluded.notes,
-                priority_score=excluded.priority_score,
+                priority_score=coalesce(nullif(excluded.priority_score,0),businesses.priority_score),
                 priority_level=excluded.priority_level,
                 rank=excluded.rank,
                 next_action=excluded.next_action,
@@ -134,6 +139,15 @@ def save_business_to_db(lead):
         row = cursor.fetchone()
         if row:
             b_id = row["id"]
+            signals = {key: lead[key] for key in SEO_COLUMNS if key in lead}
+            if lead.get("YouTube"):
+                signals["youtube"] = lead["YouTube"]
+            if signals:
+                sets = ", ".join(f"{key}=?" for key in signals)
+                cursor.execute(f"UPDATE businesses SET {sets} WHERE id=?", (*signals.values(), b_id))
+            current = dict(cursor.execute("SELECT * FROM businesses WHERE id=?", (b_id,)).fetchone())
+            if current["agent_status"] == "PENDING":
+                save_signals(conn, current)
             cursor.execute("""
                 INSERT INTO business_history (business_id, rating, reviews, phone, website, website_status)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -159,6 +173,8 @@ def get_all_businesses_from_db():
         leads = []
         for r in rows:
             lead_dict = {
+                **{key: r[key] for key in (*SEO_COLUMNS, "source", "youtube", "gap_flags",
+                    "pitch_statement", "what_they_lack", "recommended_service") if key in r.keys()},
                 "Business Name": r["name"],
                 "Source Category": r["source_category"],
                 "Category": r["category"],
@@ -225,7 +241,7 @@ def get_pending_queue_items(category, location, limit=50):
         cursor = conn.cursor()
         cursor.execute("""
             SELECT maps_url FROM queue
-            WHERE category = ? AND location = ? AND status = 'pending'
+            WHERE category = ? AND location = ? AND status = 'pending' AND maps_url LIKE 'http%'
             ORDER BY id ASC
             LIMIT ?;
         """, (category, location, limit))

@@ -1,0 +1,10 @@
+{
+  "name": "FORCRUX Lead Desk",
+  "short_name": "Lead Desk",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#132c31",
+  "background_color": "#f4f6f4",
+  "icons": [{"src":"/static/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}

@@ -111,3 +111,49 @@ def process_raw_lead(raw_lead):
     cleaned["Reviews"] = parse_reviews_count(raw_lead.get("Reviews", 0))
 
     return cleaned
+
+
+def phone_digits(value: str | None) -> str:
+    raw = (value or "").strip()
+    if not re.fullmatch(r"\+?[0-9(). \-]+", raw):
+        return ""
+    digits = re.sub(r"\D", "", raw).removeprefix("00")
+    return digits if re.fullmatch(r"[1-9][0-9]{6,14}", digits) else ""
+
+
+def social_links(hrefs) -> dict[str, str]:
+    links = {}
+    for raw in hrefs:
+        href = (raw or "").strip()
+        if href.startswith("//"):
+            href = "https:" + href
+        elif "://" not in href and not href.startswith(("/", "whatsapp:")):
+            href = "https://" + href
+        try:
+            u = urlparse(href)
+            host = (u.hostname or "").removeprefix("www.").removeprefix("m.")
+        except ValueError:
+            continue
+        params = urllib.parse.parse_qs(u.query)
+        path = u.path.strip("/")
+        if host in {"wa.me", "api.whatsapp.com", "whatsapp.com", "web.whatsapp.com"} or u.scheme == "whatsapp":
+            digits = phone_digits(path if host == "wa.me" else params.get("phone", [""])[0])
+            if digits:
+                links.setdefault("WhatsApp", "https://wa.me/" + digits)
+            continue
+        network = {"instagram.com": "Instagram", "facebook.com": "Facebook", "fb.com": "Facebook",
+                   "linkedin.com": "LinkedIn", "youtube.com": "YouTube",
+                   "twitter.com": "Twitter/X", "x.com": "Twitter/X"}.get(host)
+        if not network or not path or u.scheme not in ("https", "http"):
+            continue
+        first = path.split("/")[0].lower()
+        if first in {"share", "sharer", "sharer.php", "share.php", "intent", "watch", "shorts",
+                     "p", "reel", "reels", "posts", "login", "sharearticle", "dialog", "feed"}:
+            continue
+        host = {"twitter.com": "x.com", "fb.com": "facebook.com"}.get(host, host)
+        if first == "profile.php" and params.get("id"):
+            path = "profile.php?id=" + urllib.parse.quote(params["id"][0], safe="")
+        elif host in ("instagram.com", "x.com"):
+            path = path.split("/")[0]
+        links.setdefault(network, f"https://{host}/{path}")
+    return links

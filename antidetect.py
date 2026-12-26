@@ -103,3 +103,8 @@ class AdaptivePacingEngine:
         pause_sec = random.uniform(20.0, 45.0)
         logger.warning("scraper", f"[ANTI-DETECT] Captcha or slow response detected! Pausing scraper for {round(pause_sec,1)}s...")
         time.sleep(pause_sec)
+
+
+def retry_delay(attempt: int) -> float:
+    """Bounded exponential delay with jitter for transient navigation failures."""
+    return random.uniform(0.5, 1.0) * 2 ** min(attempt, 5)

@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Release: v2.0.0](https://img.shields.io/badge/Release-v2.0.0-brightgreen.svg)](https://github.com/DEEPAKRV07/Google-Maps-Lead-Generator/releases/tag/v2.0.0)
 
-**Google-Maps-Lead-Generator** is a production-grade, enterprise-scale business lead generation, prioritization, and autonomous AI qualification platform. Built on **Playwright**, **SQLite Master DB**, multithreaded contact crawlers, and a decoupled **FastAPI + LangGraph + Qdrant RAG + n8n** agent microservice, it harvests Google Maps businesses, filters low-signal leads deterministically, scores high-value prospects with Gemini, and dispatches live **Telegram** outreach alerts automatically.
+**Google-Maps-Lead-Generator** is a production-grade, enterprise-scale business lead generation, prioritization, and autonomous AI qualification platform. Built on **Playwright**, **SQLite Master DB**, multithreaded contact crawlers, and a decoupled **FastAPI + LangGraph + Qdrant RAG + n8n** agent microservice, it harvests Google Maps businesses, filters low-signal leads deterministically, scores leads locally and optionally polishes pitches with Gemini, and dispatches live **Telegram** outreach alerts automatically.
 
 ---
 
@@ -28,10 +28,10 @@
 ### Agentic Qualification & Outreach Microservice (`agent_service/`)
 - **Deterministic Pre-Filter (`migrate_and_filter.py`)**: Filters out low-signal categories (e.g., Bunk Shops) in SQLite before calling any LLM, protecting API quotas.
 - **Decoupled FastAPI Service (`main.py`)**: Exposes `GET /health`, `GET /leads/pending`, and `POST /analyze-lead` with strict Pydantic structured outputs.
-- **LangGraph State Machine (`graph.py`)**: Multi-step agent workflow (`researcher → scorer → writer`) powered by **Gemini 3.5-flash-lite** that assigns a `1–10` fit score, matches FORCRUX services, and drafts personalized **WhatsApp hooks** and **Email outreach**.
+- **LangGraph State Machine (`graph.py`)**: Multi-step agent workflow (`researcher → scorer → writer`) assigns a deterministic `1–10` fit score, matches FORCRUX services, and optionally uses Gemini to polish **WhatsApp hooks** and **Email outreach**.
 - **Local RAG Memory (`rag_pipeline.py`)**: Scrapes and chunks lead websites into **Qdrant** using local **Ollama** embeddings (`nomic-embed-text`).
 - **Automated n8n Orchestration (`n8n_workflows/forcrux_lead_pipeline.json`)**: Dockerized **Schedule Trigger** pulls `PENDING` leads, splits items, calls FastAPI, evaluates score thresholds, and fires live **Telegram Bot** alerts for high-fit leads.
-- **Automated Test Suite (`test_agent.py`)**: `pytest` suite verifying pre-filter rules, API health, and structured LLM output schemas (6/6 passing).
+- **Automated Test Suite (`test_agent.py`)**: `pytest` suite verifying pre-filter rules, API health, and structured output, webhooks, feedback and handoff.
 
 ---
 
@@ -93,7 +93,7 @@ Google-Maps-Lead-Generator/
 ├── locations.txt              # Target geographic locations file
 │
 ├── agent_service/             # Decoupled AI Qualification & Automation Microservice
-│   ├── docker-compose.yml     # n8n + Qdrant infrastructure (D:\docker_data\ persistence)
+│   ├── docker-compose.yml     # Agent, n8n and Qdrant infrastructure
 │   ├── main.py                # FastAPI server (/health, /leads/pending, /analyze-lead)
 │   ├── graph.py               # LangGraph state machine & Gemini structured outputs
 │   ├── rag_pipeline.py        # Website chunking + Ollama embeddings + Qdrant indexing
@@ -102,7 +102,7 @@ Google-Maps-Lead-Generator/
 │   ├── requirements.txt       # Frozen microservice dependencies
 │   ├── .env.example           # Environment variable template (no secrets)
 │   └── n8n_workflows/
-│       └── forcrux_lead_pipeline.json  # Published n8n workflow (Schedule → FastAPI → Telegram)
+│       └── forcrux_lead_pipeline.json  # Unpublished workflow (Schedule → Filter → Analyze → Telegram)
 │
 ├── database/                  # Master Relational Storage
 │   ├── db.sqlite3             # SQLite master database file
@@ -158,7 +158,7 @@ This automatically:
 1. Initializes SQLite Master DB (`database/db.sqlite3`) and applies migrations.
 2. Restores item-level granular resume state.
 3. Harvests Google Maps search feeds while skipping duplicate URLs.
-4. Crawls business websites concurrently using 4 worker threads.
+4. Checks business websites over HTTP and renders empty pages when needed. A separate worker pool supports batch enrichment.
 5. Normalizes phone numbers, emails, ratings, and URLs.
 6. Flushes master records to SQLite database.
 7. Calculates priority scores, levels (`A+`, `A`, `B`, `C`, `D`), and sales strategies (`Call Business`, `Email First`, `Visit Website`, etc.).
@@ -169,43 +169,12 @@ This automatically:
 
 ### B. Autonomous Agent Service & Telegram Alerts (`agent_service/`)
 
-1. **Start Docker infrastructure (n8n + Qdrant):**
-   ```powershell
-   cd agent_service
-   docker compose up -d
-   ```
-   *(Ensure Ollama is running with `nomic-embed-text` pulled locally.)*
+Follow [the deployment guide](DEPLOYMENT.md) for secret configuration, the shared database, n8n credentials, WhatsApp and the mobile team view.
 
-2. **Create virtual environment & install dependencies:**
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
-
-3. **Configure environment variables:**
-   Copy `.env.example` to `.env` and add your `GOOGLE_API_KEY`.
-
-4. **Run the deterministic pre-filter:**
-   ```powershell
-   python migrate_and_filter.py
-   ```
-
-5. **Start the FastAPI microservice:**
-   ```powershell
-   .\.venv\Scripts\uvicorn.exe main:app --host 0.0.0.0 --port 8000 --reload
-   ```
-
-6. **Import & publish the n8n workflow:**
-   - Open `http://localhost:5678`
-   - Click `•••` → **Import JSON** and select `agent_service/n8n_workflows/forcrux_lead_pipeline.json`
-   - Add your Telegram Bot token (from `@BotFather`) and your numeric `Chat ID` inside the **Send a text message** node
-   - Toggle **Published / Active** ON
-
-7. **Verify with the test suite:**
-   ```powershell
-   .\.venv\Scripts\pytest.exe test_agent.py -v
-   ```
+1. In `agent_service`, create `.env` from `.env.example` if missing. Set distinct `TEAM_ACCESS_TOKEN` and `INGEST_API_KEY` values and check persistent data directories.
+2. Run `docker compose up -d --build --wait`. For local Uvicorn development, start only `docker compose up -d n8n qdrant`, then run `uvicorn main:app --reload --no-access-log` in the agent virtual environment.
+3. Visit [the lead desk](http://localhost:8000/app). Import the [n8n workflow](agent_service/n8n_workflows/forcrux_lead_pipeline.json), select the shared Header Auth and Telegram credentials, and set the team chat ID before publishing.
+4. From the repository root, run `python -m pytest -q` with the agent dependencies installed.
 
 ---
 

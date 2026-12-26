@@ -1,0 +1,662 @@
+{
+  "name": "Optional daily scrape and outreach",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -2520,
+        -80
+      ],
+      "id": "e366f23f-5889-4039-ac10-b87e3aedd545",
+      "name": "Schedule Trigger"
+    },
+    {
+      "id": "e6f15fd6-d274-44f8-bd47-e25f734e4c63",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "name": "Filter Leads",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://agent_service:8000/leads/filter",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "position": [
+        -656,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://agent_service:8000/leads/pending?limit=10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -432,
+        -80
+      ],
+      "id": "be691c51-4666-4bc2-805d-e6f4574f653d",
+      "name": "Fetch Pending Leads",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "leads",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        -208,
+        -80
+      ],
+      "id": "a62adcc5-daad-45c1-b81f-fb90d1563261",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://agent_service:8000/analyze-lead",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        16,
+        -80
+      ],
+      "id": "c5606c70-af51-4542-a440-e42520298312",
+      "name": "Analyze Lead",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9f7f4b21-819b-4525-9963-9a5dbdc24627",
+              "leftValue": "={{ $json.should_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        240,
+        -80
+      ],
+      "id": "08d10c15-3c24-4ee2-8c8b-585c158a42ba",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "={{ (() => {\n  const lead = $json;\n  const draft = lead.outreach_draft || {};\n  const link = lead.whatsapp_url || '';\n  const hook = (draft.whatsapp_hook || '').replace('\\n' + link, '');\n  const safe = (value, limit) => {\n    const raw = String(value || 'None listed');\n    const short = raw.length > limit ? raw.slice(0, limit - 1) + '…' : raw;\n    return short.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\n  };\n  return [\n    '<b>High-fit lead #' + lead.lead_id + '</b>  ' + safe(lead.name, 160),\n    '<b>Score</b>  ' + lead.fit_score + '/10',\n    '<b>Services</b>  ' + safe((lead.service_match || []).join(', ').replaceAll('_', ' '), 180),\n    '\\n<b>What they lack</b>\\n' + safe(lead.what_they_lack, 850),\n    '\\n<b>Pitch</b>\\n' + safe(lead.pitch_statement, 400),\n    '\\n<b>WhatsApp hook</b>\\n' + safe(hook, 420),\n    link.startsWith('https://wa.me/') ? '<a href=\"' + safe(link, link.length) + '\">Open WhatsApp draft</a>' : '',\n    '\\n<b>Email subject</b>  ' + safe(draft.subject, 180),\n    '<b>Email body</b>\\n' + safe(draft.email_body, 1400)\n  ].filter(Boolean).join('\\n');\n})() }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true,
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        464,
+        -208
+      ],
+      "id": "6057d949-8b07-45b3-9593-02f182106a05",
+      "name": "Send a text message",
+      "credentials": {
+        "telegramApi": {
+          "id": null,
+          "name": "FORCRUX Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Optional daily workflow · disabled on import\nChoose the same X-Team-Token Header Auth credential for every HTTP request and set the Telegram chat and credential. Use one consumer of the pending queue at a time. Leave the 15-minute workflow alone during setup.\n\nScraping requires AUTO_SCRAPE_ENABLED=true. This workflow waits for completion before fetching up to 10 pending leads. Auto-email requires AUTO_EMAIL_ENABLED=true, provider credentials, a high score and quota. It never grants team approval.",
+        "height": 340,
+        "width": 760,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -496,
+        112
+      ],
+      "id": "d6b1e640-2a31-41ab-ba45-24fa595504f4",
+      "name": "Setup and optional handoff"
+    },
+    {
+      "id": "d7e99828-b7a8-4929-9911-bf90d5fe4028",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "name": "Check modes",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "http://agent_service:8000/automation/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "position": [
+        -2310,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7a8cda31-0dd3-44e6-9385-3464f9be138b",
+              "leftValue": "={{ $json.auto_scrape }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -2100,
+        -80
+      ],
+      "id": "7d4b709d-f3ed-4693-8666-cc07d5b74ca6",
+      "name": "Scrape enabled?"
+    },
+    {
+      "id": "54b6b8ae-6c46-4e0f-a253-0070b2f918bc",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "name": "Daily Scrape",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://agent_service:8000/scraper/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "position": [
+        -1880,
+        -300
+      ]
+    },
+    {
+      "name": "Wait for scraper",
+      "id": "5f345d65-b8b9-460a-b6b3-35ae82e5e9c8",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "position": [
+        -1670,
+        -300
+      ]
+    },
+    {
+      "id": "f2abb6ad-4ab4-4c0f-8d7f-536e22516567",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "name": "Scrape status",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "=http://agent_service:8000/scraper/jobs/{{ $json.job_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "position": [
+        -1450,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d69ecca2-b472-4b88-814f-571b77acc2d6",
+              "leftValue": "={{ $json.status === 'RUNNING' && $runIndex < 125 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -1230,
+        -300
+      ],
+      "id": "2b20d825-7a93-4bf0-b752-c58b6eca7ac0",
+      "name": "Still running?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7131ecc9-05a2-4679-b3e9-49f4a588ef79",
+              "leftValue": "={{ $json.status === 'COMPLETED' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -1010,
+        -220
+      ],
+      "id": "c2c53bdc-6fcd-4f22-93d5-f78bc72ec390",
+      "name": "Scrape complete?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "3fb79305-32ea-4879-ad7a-619f61c6d4ad",
+              "leftValue": "={{ $json.auto_email_enabled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        470,
+        40
+      ],
+      "id": "00daa261-0c99-4852-bd2d-16f7551804b9",
+      "name": "Auto-email enabled?"
+    },
+    {
+      "id": "7412e6c0-537f-4312-9e3d-f3d71f7b651d",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "name": "Send Email",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "FORCRUX Team (X-Team-Token)"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://agent_service:8000/outreach/send-email",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { lead_id: $json.lead_id, approved_by_team: false } }}"
+      },
+      "position": [
+        710,
+        40
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Check modes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Leads": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending Leads": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Analyze Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Lead": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Auto-email enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Check modes": {
+      "main": [
+        [
+          {
+            "node": "Scrape enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape enabled?": {
+      "main": [
+        [
+          {
+            "node": "Daily Scrape",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filter Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Scrape": {
+      "main": [
+        [
+          {
+            "node": "Wait for scraper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for scraper": {
+      "main": [
+        [
+          {
+            "node": "Scrape status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape status": {
+      "main": [
+        [
+          {
+            "node": "Still running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still running?": {
+      "main": [
+        [
+          {
+            "node": "Wait for scraper",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Scrape complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape complete?": {
+      "main": [
+        [
+          {
+            "node": "Filter Leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Auto-email enabled?": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "executionTimeout": 5400
+  },
+  "tags": []
+}

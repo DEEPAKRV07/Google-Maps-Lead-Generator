@@ -74,3 +74,7 @@ agent_service/.venv/
 agent_service/__pycache__/
 *.sqlite3
 *.db
+proxies.txt
+cache/*.json*
+*.sqlite3-*
+database/scraper/

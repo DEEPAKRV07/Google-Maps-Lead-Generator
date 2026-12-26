@@ -7,8 +7,9 @@ import os
 # ==========================================
 # FILE PATHS & DIRECTORIES
 # ==========================================
-CATEGORIES_FILE = "categories.txt"
-LOCATIONS_FILE = "locations.txt"
+INPUT_DIR = os.getenv("SCRAPER_INPUT_DIR", "")
+CATEGORIES_FILE = os.path.join(INPUT_DIR, "categories.txt")
+LOCATIONS_FILE = os.path.join(INPUT_DIR, "locations.txt")
 
 CACHE_DIR = "cache"
 SCREENSHOTS_DIR = "screenshots"
@@ -31,13 +32,14 @@ for folder in [CACHE_DIR, SCREENSHOTS_DIR, BACKUPS_DIR, OUTPUTS_DIR]:
 # SCRAPER SETTINGS
 # ==========================================
 MAX_LEADS_PER_LOCATION = 200
-HEADLESS = False  # Set to True for background execution
+HEADLESS = os.getenv("SCRAPER_HEADLESS", "false").lower() == "true"
 
 # ==========================================
 # WORKER POOL & MULTITHREADING
 # ==========================================
 MAX_WORKERS = min(4, os.cpu_count() or 4)
-PROXY_ENABLED = False  # Set to True to enable proxy rotation from proxies.txt
+PROXY_ENABLED = os.getenv("PROXY_ENABLED", "").lower() in {"true", "1", "yes"}
+CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "1800"))
 CATEGORY_BATCH_SIZE = 5  # Process N items per category before round-robin switching
 
 # ==========================================

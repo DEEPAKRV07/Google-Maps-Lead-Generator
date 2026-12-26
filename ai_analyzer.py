@@ -8,6 +8,7 @@ import os
 import pandas as pd
 import config
 import logger
+from lead_signals import qualify
 import database.db as db
 
 AI_EXPORT_FILE = os.path.join(config.OUTPUTS_DIR, "ai_lead_pitches.xlsx")
@@ -56,7 +57,13 @@ def analyze_lead_needs(lead):
     confidence = min(98, max(60, confidence))
     gaps_str = " | ".join(gaps) if gaps else "Strong Digital Presence - Standard Retainer Offer"
 
+    signals = qualify({**lead, "name": lead.get("Business Name"), "website": website,
+                       "reviews": reviews, "rating": rating, "instagram": instagram,
+                       "facebook": facebook, "linkedin": lead.get("LinkedIn"),
+                       "twitter": lead.get("Twitter/X"), "whatsapp": lead.get("WhatsApp")})
     return {
+        **{key: lead.get(key) or signals[key] for key in
+           ("gap_flags", "what_they_lack", "pitch_statement", "recommended_service")},
         "Business Name": lead.get("Business Name", ""),
         "Phone": phone,
         "Website": website,

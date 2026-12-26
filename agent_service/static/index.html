@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#132c31">
+<title>Lead desk · FORCRUX</title>
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/desk.css">
+<script src="/static/desk.js" defer></script>
+</head>
+<body>
+<header><nav><img src="/static/icon.svg" alt="" width="40"><b>FORCRUX</b><span>Lead desk</span><button hidden id="lock">Lock</button></nav></header>
+<main>
+<div id="sandbox" role="status" hidden><strong>SANDBOX TEST MODE</strong>
+<span>Real email is limited to the test allowlist. WhatsApp Cloud delivery is off.</span></div>
+<form id="login">
+  <img src="/static/icon.svg" alt="" width="56">
+  <h1>Team access</h1>
+  <label for="token">Shared team token</label>
+  <input id="token" type="password" required autocomplete="current-password">
+  <button class="primary">Open lead desk →</button>
+</form>
+<p id="notice" role="status"></p>
+<section id="desk" hidden>
+  <div class="line"><h1>Lead queue</h1><button id="refresh">↻ Refresh</button></div>
+  <section id="health" aria-label="Free-tier health">
+    <div class="line"><strong>Free-tier health</strong><span id="apiHealth"></span></div>
+    <div id="modes"></div>
+    <div id="counts"></div>
+    <small id="nextRun"></small>
+  </section>
+  <div class="filters"><button data-view="all" aria-pressed="true">All leads</button>
+    <button data-view="handoff">Needs a human</button><button data-view="approved">Approved</button></div>
+  <div id="cards"></div>
+  <button id="more" hidden>Load more</button>
+</section>
+</main>
+<dialog id="preview">
+  <h2>Review email</h2><p class="recipient"></p><strong class="subject"></strong>
+  <pre></pre>
+  <div class="actions"><button id="cancel">Cancel</button><button class="primary" id="confirm">Send Approved Email</button></div>
+</dialog>
+<template id="card">
+  <article>
+    <div class="line"><span class="source"></span><span class="score"></span></div>
+    <h2></h2><div class="state"></div>
+    <p class="contact"></p><p class="message"></p>
+    <h3>Opportunity</h3><div class="gaps"></div>
+    <blockquote></blockquote>
+    <div class="tools">
+      <button class="copy">Copy Pitch</button>
+      <a class="primary" target="_blank" rel="noreferrer">Open WhatsApp (wa.me) ↗</a>
+    </div>
+    <button class="send" disabled>Approve &amp; Send Email</button>
+    <small class="availability"></small>
+    <details><summary>Team notes</summary><textarea maxlength="2000" aria-label="Team notes"></textarea></details>
+    <div class="actions"><button data-action="APPROVED">Approve</button>
+      <button data-action="SKIPPED">Skip</button><button data-action="CONTACTED">Contacted</button>
+      <button data-action="HANDED_OFF">Handed off</button><button data-action="CALL_SCHEDULED">Call scheduled</button>
+      <button data-action="OPTED_OUT">Opt out</button>
+    </div>
+  </article>
+</template>
+</body></html>

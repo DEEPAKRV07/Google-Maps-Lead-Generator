@@ -9,9 +9,9 @@ import random
 import urllib.parse
 from urllib.parse import urlparse
 from datetime import datetime
-import requests
-import urllib3
-from bs4 import BeautifulSoup
+from site_fetch import fetch
+from database.upgrade import SEO_COLUMNS
+from website_crawler import crawl_single_website, extract_contacts_from_html
 import pandas as pd
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
@@ -24,6 +24,8 @@ import antidetect
 import crm_exporter
 import ai_analyzer
 import scheduler
+from providers.google_maps import selectors as maps
+from providers.google_maps.navigation import MapsSession, Paused, check_screen, checkpoint, capture_pause
 import prioritizer
 
 # Reconfigure stdout for UTF-8 on Windows
@@ -32,10 +34,6 @@ if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
     except Exception:
         pass
-
-# Disable SSL verification warnings for legacy/untrusted business websites
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
 
 # ==========================================
 # CONFIGURATION LOADERS
@@ -420,109 +418,24 @@ def enrich_website_data(website_url, business_name):
     if not url.startswith("http://") and not url.startswith("https://"):
         url = "https://" + url
 
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    }
-
-    subpages_to_check = ["/contact", "/contact-us", "/about", "/about-us", "/privacy"]
-
-    try:
-        resp = requests.get(url, headers=headers, timeout=8, verify=False)
-        if resp.status_code == 200:
-            result["Website Status"] = "Working"
-            html_content = resp.text
-
-            # Cache HTML
-            safe_domain = sanitize_filename(urlparse(url).netloc or business_name)
-            cache_filepath = os.path.join(config.CACHE_DIR, f"{safe_domain}.html")
-            try:
-                with open(cache_filepath, 'w', encoding='utf-8', errors='ignore') as cf:
-                    cf.write(html_content)
-            except Exception:
-                pass
-
-            soup = BeautifulSoup(html_content, 'html.parser')
-
-            def extract_emails(sp, text):
-                found = set()
-                for mailto in sp.select('a[href^="mailto:"]'):
-                    href = mailto.get('href', '')
-                    clean_email = href.replace('mailto:', '').split('?')[0].strip()
-                    if clean_email and is_valid_business_email(clean_email):
-                        found.add(clean_email)
-                if not found:
-                    raw_emails = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', text)
-                    for em in raw_emails:
-                        if is_valid_business_email(em):
-                            found.add(em)
-                return list(found)
-
-            emails = extract_emails(soup, html_content)
-
-            # Extract Social & Contact Links
-            for a in soup.find_all('a', href=True):
-                href = a['href'].strip()
-                href_lower = href.lower()
-
-                if 'wa.me' in href_lower or 'api.whatsapp.com' in href_lower or 'whatsapp:' in href_lower:
-                    if not result["WhatsApp"]:
-                        result["WhatsApp"] = href
-
-                if 'facebook.com' in href_lower and 'sharer' not in href_lower:
-                    if not result["Facebook"]:
-                        result["Facebook"] = href
-
-                if 'instagram.com' in href_lower:
-                    if not result["Instagram"]:
-                        result["Instagram"] = href
-
-                if 'linkedin.com' in href_lower:
-                    if not result["LinkedIn"]:
-                        result["LinkedIn"] = href
-
-                if ('twitter.com' in href_lower or 'x.com' in href_lower) and 'intent' not in href_lower:
-                    if not result["Twitter/X"]:
-                        result["Twitter/X"] = href
-
-                if any(k in href_lower for k in ['/contact', 'contact-us', 'get-in-touch', 'reach-us']):
-                    if not result["Contact Form"]:
-                        result["Contact Form"] = href if href.startswith('http') else urllib.parse.urljoin(url, href)
-
-            if not result["Contact Form"]:
-                if soup.find('form', attrs={'action': re.compile(r'contact', re.I)}) or soup.find('input', attrs={'type': 'email'}):
-                    result["Contact Form"] = url
-
-            # Subpage email crawl fallback
-            if not emails:
-                for subp in subpages_to_check:
-                    sub_url = urllib.parse.urljoin(url, subp)
-                    try:
-                        sub_resp = requests.get(sub_url, headers=headers, timeout=5, verify=False)
-                        if sub_resp.status_code == 200:
-                            sub_soup = BeautifulSoup(sub_resp.text, 'html.parser')
-                            sub_emails = extract_emails(sub_soup, sub_resp.text)
-                            if sub_emails:
-                                emails = sub_emails
-                                break
-                    except Exception:
-                        pass
-
-            if emails:
-                chosen_email = emails[0]
-                result["Email"] = chosen_email
-                if not is_matching_domain(chosen_email, url, business_name):
-                    result["Third Party Email"] = True
-
-        else:
-            result["Website Status"] = f"Broken ({resp.status_code})"
-
-    except requests.exceptions.SSLError:
-        result["Website Status"] = "SSL Error"
-    except requests.exceptions.Timeout:
-        result["Website Status"] = "Timeout"
-    except Exception:
-        result["Website Status"] = "Broken"
-
+    contacts = crawl_single_website(url, timeout=8)
+    status = contacts.pop("Status")
+    result.update(contacts)
+    result["Website Status"] = "Working" if status == "Success" else status
+    if status == "Success" and not result["Email"]:
+        for subpage in ("/contact", "/contact-us", "/about", "/about-us", "/privacy"):
+            sub = fetch(urllib.parse.urljoin(url, subpage), timeout=5)
+            if sub.status in (403, 429):
+                break
+            if sub.status == 200:
+                extra = extract_contacts_from_html(sub.text)
+                for key, value in extra.items():
+                    if value and not result.get(key):
+                        result[key] = value
+                if result["Email"]:
+                    break
+    if result["Email"]:
+        result["Third Party Email"] = not is_matching_domain(result["Email"], url, business_name)
     return result
 
 
@@ -535,9 +448,10 @@ def extract_place_details(page, default_category):
     except Exception:
         pass
 
+    check_screen(page)
     # 1. Business Name
     name = ""
-    for sel in ["h1.DUwDvf", "h1.fontHeadlineLarge", "h1", "div.fontHeadlineLarge"]:
+    for sel in maps.NAME_SELECTORS:
         el = page.query_selector(sel)
         if el and el.inner_text().strip():
             name = el.inner_text().strip()
@@ -549,9 +463,12 @@ def extract_place_details(page, default_category):
         except Exception:
             name = "Unknown Business"
 
+    if name.lower() in ("unknown business", "google maps", "google", ""):
+        raise Paused("business name unavailable")
+
     # 2. Category
     cat_val = default_category
-    for sel in ["button[jsaction*='category']", "button.Dkftq", "span.fontBodyMedium button"]:
+    for sel in maps.CATEGORY_SELECTORS:
         el = page.query_selector(sel)
         if el and el.inner_text().strip():
             cat_val = el.inner_text().strip()
@@ -559,7 +476,7 @@ def extract_place_details(page, default_category):
 
     # 3. Address
     address = ""
-    for sel in ["button[data-item-id='address']", "button[aria-label*='Address:']", "div[aria-label*='Address:']", "button[aria-label*='address']"]:
+    for sel in maps.ADDRESS_SELECTORS:
         el = page.query_selector(sel)
         if el:
             txt = el.get_attribute("aria-label") or el.inner_text()
@@ -569,7 +486,7 @@ def extract_place_details(page, default_category):
 
     # 4. Phone
     phone = ""
-    for sel in ["button[data-item-id^='phone:tel:']", "button[aria-label*='Phone:']", "div[aria-label*='Phone:']", "a[href^='tel:']"]:
+    for sel in maps.PHONE_SELECTORS:
         el = page.query_selector(sel)
         if el:
             txt = el.get_attribute("aria-label") or el.get_attribute("href") or el.inner_text()
@@ -579,7 +496,7 @@ def extract_place_details(page, default_category):
 
     # 5. Website
     website = ""
-    for sel in ["a[data-item-id='authority']", "a[aria-label*='Website:']", "a[aria-label*='website']", "a[data-tooltip*='website']"]:
+    for sel in maps.WEBSITE_SELECTORS:
         el = page.query_selector(sel)
         if el:
             website = el.get_attribute("href") or ""
@@ -588,7 +505,7 @@ def extract_place_details(page, default_category):
 
     # 6. Rating & Reviews
     rating = ""
-    for sel in ["div.F7L825", "span.ceNzR", "span[aria-label*='stars']", "div[role='img'][aria-label*='stars']", "span.MW4350"]:
+    for sel in maps.RATING_SELECTORS:
         el = page.query_selector(sel)
         if el:
             txt = el.get_attribute("aria-label") or el.inner_text().strip()
@@ -598,7 +515,7 @@ def extract_place_details(page, default_category):
                 break
 
     reviews = ""
-    for sel in ["button[aria-label*='reviews']", "span[aria-label*='reviews']", "button[jsaction*='review']"]:
+    for sel in maps.REVIEWS_SELECTORS:
         el = page.query_selector(sel)
         if el:
             txt = el.get_attribute("aria-label") or el.inner_text().strip()
@@ -621,7 +538,7 @@ def extract_place_details(page, default_category):
 
     # 7. Opening Hours
     hours = ""
-    for sel in ["button[data-item-id='oh']", "div[aria-label*='Hours']", "button[aria-label*='Open']", "button[aria-label*='Closed']", "div.t33v2"]:
+    for sel in maps.HOURS_SELECTORS:
         el = page.query_selector(sel)
         if el:
             hours = el.get_attribute("aria-label") or el.inner_text().strip()
@@ -636,6 +553,8 @@ def extract_place_details(page, default_category):
         "website": website,
         "rating": rating,
         "reviews": reviews,
+        "social": validator.social_links(page.locator("[role=main] a[href]").evaluate_all(
+            "links => links.map(link => link.href)")),
         "hours": hours
     }
 
@@ -662,13 +581,11 @@ def scrape_google_maps():
     time_limit_hit = False
 
     try:
-        with sync_playwright() as p:
+        with sync_playwright() as p, capture_pause(lambda reason: checkpoint(
+                session.page, category, location, total_counter, active_url, reason)):
             browser = p.chromium.launch(headless=config.HEADLESS, args=["--start-maximized"])
-            vp = antidetect.get_random_viewport()
-            ua = antidetect.get_random_user_agent()
-            context = browser.new_context(viewport=vp, user_agent=ua)
-            page = context.new_page()
-            pacing_engine = antidetect.AdaptivePacingEngine()
+            session = MapsSession(browser)
+            page = None
 
             total_counter = len(state.get("all_leads", [])) + len(state.get("failed_leads", []))
 
@@ -681,7 +598,8 @@ def scrape_google_maps():
                     break
 
                 batch_key = f"{category}|{location}"
-                if batch_key in completed_batches_set:
+                cached_urls = db.get_pending_queue_items(category, location, limit=config.MAX_LEADS_PER_LOCATION)
+                if batch_key in completed_batches_set and not cached_urls:
                     continue
 
                 query = f"{category} in {location}"
@@ -689,37 +607,23 @@ def scrape_google_maps():
                 print(f"SEARCHING: {query}", flush=True)
                 print(f"========================================", flush=True)
 
-                # Check SQLite Queue Cache first
-                cached_urls = db.get_pending_queue_items(category, location, limit=config.MAX_LEADS_PER_LOCATION)
+                completed_batches_set.discard(batch_key)
                 if cached_urls:
                     collected_place_urls = cached_urls
                     print(f"[QUEUE CACHE HIT] Loaded {len(collected_place_urls)} pending URLs for '{query}' directly from SQLite queue.", flush=True)
                     logger.info("scraper", f"[QUEUE CACHE HIT] Using {len(collected_place_urls)} cached URLs for '{query}' from SQLite.")
                 else:
                     search_url = f"https://www.google.com/maps/search/{urllib.parse.quote(query)}"
-                    try:
-                        page.goto(search_url, timeout=35000)
-                        page.wait_for_timeout(3000)
-                    except Exception as e:
-                        print(f"Failed to load search page for {query}: {e}", flush=True)
-                        continue
-
-                    # Dismiss consent dialogs if present
-                    for consent_btn in ["button:has-text('Accept all')", "button:has-text('I agree')", "form[action*='consent'] button"]:
-                        try:
-                            if page.is_visible(consent_btn):
-                                page.click(consent_btn, timeout=2000)
-                                page.wait_for_timeout(1000)
-                        except Exception:
-                            pass
+                    active_url = search_url
+                    page = session.navigate(search_url, 35000, 3000)
 
                     # Verify feed or search input
                     try:
-                        page.wait_for_selector("a[href*='/maps/place/'], div[role='feed']", timeout=12000)
+                        page.wait_for_selector(maps.FEED, timeout=12000)
                     except PlaywrightTimeoutError:
                         print(f"Checking search input for {query}...", flush=True)
                         try:
-                            search_input = page.query_selector("input#searchboxinput")
+                            search_input = maps.first_match(page, maps.SEARCH_SELECTORS)
                             if search_input:
                                 search_input.fill(query)
                                 page.keyboard.press("Enter")
@@ -728,14 +632,10 @@ def scrape_google_maps():
                             pass
 
                     try:
-                        page.wait_for_selector("a[href*='/maps/place/'], div[role='feed']", timeout=10000)
+                        page.wait_for_selector(maps.FEED, timeout=10000)
                     except PlaywrightTimeoutError:
-                        print(f"No result feed found for query: {query}", flush=True)
-                        state["searches_completed"] = state.get("searches_completed", 0) + 1
-                        completed_batches_set.add(batch_key)
-                        state["completed_batches"] = list(completed_batches_set)
-                        save_progress(state, category, location, total_counter, int(time.time() - start_time))
-                        continue
+                        check_screen(page)
+                        raise Paused("no result feed")
 
                     collected_place_urls = []
                     last_count = 0
@@ -743,7 +643,8 @@ def scrape_google_maps():
 
                     print("Scrolling for results...", flush=True)
                     while len(collected_place_urls) < config.MAX_LEADS_PER_LOCATION and same_count_retries < 5:
-                        anchors = page.query_selector_all("a[href*='/maps/place/']")
+                        check_screen(page)
+                        anchors = maps.first_match(page, maps.PLACE_SELECTORS, many=True)
                         for a in anchors:
                             href = a.get_attribute("href")
                             if href and href not in collected_place_urls:
@@ -771,7 +672,13 @@ def scrape_google_maps():
 
                     print(f"Found {len(collected_place_urls)} place links for {query}.", flush=True)
                     # Persist harvested URLs into SQLite Queue
+                    check_screen(page)
+                    if not collected_place_urls:
+                        raise Paused("empty result feed")
                     db.save_urls_to_queue(collected_place_urls, category, location)
+                    db.update_resume_item(category, location, total_counter, search_url, "harvested")
+
+                if collected_place_urls:
 
                     batch_successful = 0
                     batch_duplicates = 0
@@ -786,7 +693,12 @@ def scrape_google_maps():
                     batch_manual_review = 0
 
                     # Filter unprocessed URLs
-                    unprocessed_urls = [u for u in collected_place_urls if u not in processed_urls_set and not db.is_url_processed_in_db(u)]
+                    unprocessed_urls = []
+                    for url in collected_place_urls:
+                        if url in processed_urls_set or db.is_url_processed_in_db(url):
+                            db.update_queue_item(url, category, location, "completed")
+                        else:
+                            unprocessed_urls.append(url)
 
                     if not unprocessed_urls:
                         print(f"[COMPLETED TASK] All {len(collected_place_urls)} place links for '{query}' are already processed. Marking task complete.", flush=True)
@@ -814,25 +726,10 @@ def scrape_google_maps():
                         random_delay = random.uniform(config.RANDOM_DELAY_MIN, config.RANDOM_DELAY_MAX)
                         time.sleep(random_delay)
 
-                        # Garbage collection & Browser context recycling every 100 items
+                        active_url = place_url
                         if total_counter % 100 == 0:
                             gc.collect()
-                            try:
-                                context.close()
-                                vp = antidetect.get_random_viewport()
-                                ua = antidetect.get_random_user_agent()
-                                context = browser.new_context(viewport=vp, user_agent=ua)
-                                page = context.new_page()
-                                logger.info("scraper", f"[BROWSER RECYCLE] Recycled Chromium context at item #{total_counter}")
-                            except Exception:
-                                pass
-
-                        # Navigate directly to place URL
-                        try:
-                            page.goto(place_url, timeout=25000)
-                            page.wait_for_timeout(2000)
-                        except Exception:
-                            pass
+                        page = session.navigate(place_url, 25000, 2000, recycle=total_counter % 100 == 0)
 
                         # Extract Business Details
                         try:
@@ -841,22 +738,10 @@ def scrape_google_maps():
                             print(f"\n[{total_counter}] {name}", flush=True)
 
                             raw_web = extracted["website"]
-                            is_social = False
-                            social_detected_url = ""
-                            social_detected_key = ""
-
-                            for s_dom, s_key in [("instagram.com", "Instagram"), ("facebook.com", "Facebook"), ("twitter.com", "Twitter/X"), ("x.com", "Twitter/X"), ("linkedin.com", "LinkedIn")]:
-                                if s_dom in raw_web.lower():
-                                    is_social = True
-                                    social_detected_url = raw_web
-                                    social_detected_key = s_key
-                                    break
-
-                            if is_social:
-                                official_website = ""
-                                web_status = "No Website"
-                            else:
-                                official_website = raw_web
+                            social = validator.social_links([raw_web])
+                            is_social = bool(social)
+                            official_website = "" if social else raw_web
+                            social.update(extracted.get("social", {}))
 
                             print(f"Phone {'[YES]' if extracted['phone'] else '[NO]'}", flush=True)
                             print(f"Website {'[YES]' if official_website else '[NO]'}", flush=True)
@@ -865,10 +750,9 @@ def scrape_google_maps():
                             enriched = enrich_website_data(official_website, name)
                             print(f"Email {'[YES]' if enriched['Email'] else '[NO]'}", flush=True)
 
-                            if is_social:
-                                enriched["Website Status"] = "No Website"
-                                if social_detected_key and not enriched[social_detected_key]:
-                                    enriched[social_detected_key] = social_detected_url
+                            for key, value in social.items():
+                                if not enriched.get(key):
+                                    enriched[key] = value
 
                             # Classify Business Type
                             biz_type = classify_business_type(name, official_website, "")
@@ -919,6 +803,8 @@ def scrape_google_maps():
                             notes_str = ", ".join(notes_list) if notes_list else "All details collected"
 
                             lead_record = {
+                                **{key: enriched[key] for key in SEO_COLUMNS if key in enriched},
+                                "YouTube": enriched.get("YouTube", ""),
                                 "Business Name": name,
                                 "Source Category": category,
                                 "Category": extracted["category"],
@@ -984,12 +870,8 @@ def scrape_google_maps():
 
                             print("------------------------", flush=True)
 
-                            # Return control to scheduler after processing CATEGORY_BATCH_SIZE items
-                            if batch_successful >= getattr(config, "CATEGORY_BATCH_SIZE", 5):
-                                print(f"[BATCH SWITCH] Reached {batch_successful} items for '{category} in {location}'. Switching to next round-robin category...", flush=True)
-                                logger.info("scraper", f"[ROUND-ROBIN] Reached batch size ({batch_successful}) for '{category} in {location}'. Switching category.")
-                                break
-
+                        except Paused:
+                            raise
                         except Exception as ex:
                             print(f"Extraction Error: {ex}", flush=True)
                             screenshot_path = os.path.join(config.SCREENSHOTS_DIR, f"error_{total_counter}.png")
@@ -1032,8 +914,9 @@ def scrape_google_maps():
                             state["all_leads"].append(fallback_record)
                             batch_failed += 1
                             batch_manual_review += 1
+                            db.update_queue_item(place_url, category, location, "failed")
 
-                        # IMMEDATE SAVE & ATOMIC WRITE AFTER EVERY BUSINESS
+                        # IMMEDIATE SAVE & ATOMIC WRITE AFTER EVERY BUSINESS
                         processed_urls_set.add(place_url)
                         state["processed_urls"] = list(processed_urls_set)
                         sess_sec = int(time.time() - start_time)
@@ -1072,8 +955,9 @@ def scrape_google_maps():
 
                     category_stats[category] = category_stats.get(category, 0) + batch_successful
 
-                    state["searches_completed"] = state.get("searches_completed", 0) + 1
-                    completed_batches_set.add(batch_key)
+                    if not db.get_pending_queue_items(category, location, limit=1):
+                        state["searches_completed"] = state.get("searches_completed", 0) + 1
+                        completed_batches_set.add(batch_key)
                     state["completed_batches"] = list(completed_batches_set)
                     save_progress(state, category, location, total_counter, int(time.time() - start_time))
                     export_results(state)
@@ -1086,10 +970,19 @@ def scrape_google_maps():
 
             browser.close()
 
+    except Paused as exc:
+        state["completed_batches"] = list(completed_batches_set)
+        save_progress(state, category, location, total_counter, int(time.time() - start_time))
+        export_results(state)
+        print(f"Scraper paused ({exc}). Restart to retry.", flush=True)
+        return "paused"
     except Exception as fatal_ex:
         print(f"\nEMERGENCY CHECKPOINT TRIGGERED: {fatal_ex}", flush=True)
         save_progress(state, session_runtime_sec=int(time.time() - start_time))
         export_results(state)
+
+        if os.getenv("SCRAPER_HEADLESS") == "true":
+            return "failed"
 
     # Calculate final stats summary
     all_leads = state.get("all_leads", [])
@@ -1151,4 +1044,6 @@ def scrape_google_maps():
 
 
 if __name__ == "__main__":
-    scrape_google_maps()
+    outcome = scrape_google_maps()
+    if os.getenv("SCRAPER_HEADLESS") == "true" and outcome:
+        sys.exit(2 if outcome == "paused" else 1)
