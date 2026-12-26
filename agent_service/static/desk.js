@@ -1,22 +1,52 @@
 const $ = selector => document.querySelector(selector);
 let token = "", leads = [], view = "all", mode, generation = 0;
+async function loadBrand() {
+  try {
+    const result = await fetch("/brand", {cache: "no-store", redirect: "error"});
+    if (!result.ok) return;
+    const brand = await result.json();
+    document.title = brand.app_title;
+    $("#company").textContent = brand.company_name;
+    $("#shortName").textContent = brand.short_name;
+    $("#tagline").textContent = brand.tagline;
+    if (/^#[0-9a-f]{6}$/i.test(brand.accent_color)) {
+      const color = brand.accent_color;
+      document.documentElement.style.setProperty("--accent", color);
+      $("meta[name=theme-color]").content = color;
+      const [r, g, b] = color.slice(1).match(/../g).map(x => parseInt(x, 16));
+      const ink = 299*r + 587*g + 114*b > 150000 ? "#132c31" : "#fff";
+      document.documentElement.style.setProperty("--on-accent", ink);
+    }
+  } catch {} // The static sign-in page also works when branding is unavailable.
+}
+loadBrand();
+
+function clearSession() {
+  token = "";
+  leads = [];
+  mode = null;
+  generation++;
+  $("#token").value = "";
+  $("#preview").close();
+  $("#apiHealth").textContent = $("#nextRun").textContent = "";
+  $("#confirm").onclick = null;
+  document.querySelectorAll("#preview .recipient,#preview .subject,#preview pre,#cards,#counts,#modes,#notice")
+    .forEach(node => node.replaceChildren());
+  $("#desk").hidden = $("#lock").hidden = true;
+  $("#login").hidden = false;
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
-    ...options, cache: "no-store",
+    ...options, cache: "no-store", redirect: "error",
     headers: {"X-Team-Token": token, "Content-Type": "application/json"}
   });
   if (response.status === 401 || response.status === 503) {
-    token = "";
-    generation++;
-    $("#preview").close();
-    leads = [];
-    $("#cards").replaceChildren();
-    $("#desk").hidden = $("#lock").hidden = true;
-    $("#login").hidden = false;
+    clearSession();
     $("#token").focus();
     throw Error(response.status === 401
       ? "Check your shared team token and sign in again."
-      : "Team access is unavailable. Check TEAM_ACCESS_TOKEN in the API environment and restart the service.");
+      : "Team access is unavailable. Ask the team administrator to check access.");
   }
   if (!response.ok) throw Error("Request failed (" + response.status + "). Please retry.");
   return response.json();
@@ -59,7 +89,9 @@ function showStatus(health) {
 async function review(lead) {
   const dialog = $("#preview");
   try {
+    const request = generation;
     const email = await api("/outreach/email-preview/" + lead.lead_id);
+    if (!token || request !== generation) return;
     dialog.querySelector(".recipient").textContent = "To " + email.to;
     dialog.querySelector(".subject").textContent = email.subject;
     dialog.querySelector("pre").textContent = email.body;
@@ -163,7 +195,8 @@ $("#login").onsubmit = event => {
   }
   load();
 };
-$("#lock").onclick = () => location.reload();
+$("#lock").onclick = () => { clearSession(); location.reload(); };
+window.addEventListener("pagehide", clearSession);
 $("#refresh").onclick = () => load();
 $("#more").onclick = () => load(true);
 document.querySelectorAll("[data-view]").forEach(button => button.onclick = () => {

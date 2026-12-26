@@ -1,4 +1,4 @@
-name: forcrux
+name: lead-desk
 services:
   mailpit:
     image: axllent/mailpit:latest
@@ -20,6 +20,7 @@ services:
     mem_limit: 3584m
     shm_size: 512m
     environment:
+      BRAND_PROFILE_PATH: /srv/brand_profile.yaml
       DATABASE_URL: sqlite:////data/db.sqlite3
       TEST_MODE: ${TEST_MODE:-true}
       TEST_EMAIL_ALLOWLIST: ${TEST_EMAIL_ALLOWLIST:-}
@@ -35,6 +36,11 @@ services:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       QDRANT_URL: http://qdrant:6333
       OLLAMA_BASE_URL: http://ollama:11434
+      ENABLE_BRAND_RAG: \${ENABLE_BRAND_RAG:-0}
+      ENABLE_API_DOCS: \${ENABLE_API_DOCS:-false}
+      COMPANY_NAME: \${COMPANY_NAME:-}
+      SENDER_NAME: \${SENDER_NAME:-}
+      WEBSITE_URL: \${WEBSITE_URL:-}
       ENABLE_LEAD_RAG: ${ENABLE_LEAD_RAG:-0}
       N8N_PUBLIC_HOST: ${N8N_PUBLIC_HOST:?Configure the Access-protected n8n hostname}
       AUTO_EMAIL_ENABLED: ${AUTO_EMAIL_ENABLED:-false}
@@ -57,6 +63,13 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     volumes:
       - app_data:/data
+      - type: bind
+        source: \${BRAND_PROFILE_PATH:-../brand_profile.example.yaml}
+        target: /srv/brand_profile.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - ../rag_knowledge:/srv/rag_knowledge:ro
       - ../categories.txt:/srv/categories.txt:ro
       - ../locations.txt:/srv/locations.txt:ro
     healthcheck:

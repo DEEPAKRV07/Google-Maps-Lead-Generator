@@ -1,0 +1,154 @@
+# Public example. Copy to brand_profile.yaml and edit the copy. Keep credentials in the API environment.
+company_name: Acme Growth Studio
+company_summary: A small team helping local businesses attract enquiries and manage follow-up.
+website_url: ''
+sender_name: The team
+sender_role: Client services
+tagline: From first enquiry to next steps.
+opt_out_line: Reply STOP / no thanks if not relevant
+
+branding:
+  app_title: Acme Lead Desk
+  short_name: Lead Desk
+  accent_color: '#132c31'
+
+offer_services:
+  - key: web_dev
+    name: Website Design & Development
+    summary: Build accessible websites that work well on phones.
+    ideal_gaps:
+      - NO_WEBSITE
+      - NO_SSL
+      - NO_MOBILE_VIEWPORT
+      - SLOW_PAGE
+    pitch_angle: improve your website
+    keywords:
+      - website
+      - web design
+      - redesign
+  - key: seo_growth
+    name: SEO & Local Search Optimization
+    summary: Help local customers find accurate service information.
+    ideal_gaps:
+      - MISSING_SEO_META
+      - NO_H1
+      - LOW_REVIEWS
+      - NO_STRUCTURED_DATA
+      - NO_SITEMAP
+      - NO_ROBOTS
+    pitch_angle: make your services easier to find
+    keywords:
+      - seo
+      - local search
+      - google maps
+  - key: social_media
+    name: Social Media Management & Handles Setup
+    summary: Connect customers to active social profiles.
+    ideal_gaps:
+      - NO_SOCIAL_LINKS
+      - MISSING_SOCIAL_HANDLES
+    pitch_angle: connect your social profiles
+    keywords:
+      - social media
+      - instagram
+      - linkedin
+  - key: marketing
+    name: Marketing Systems
+    summary: Make sharing and customer enquiries easier.
+    ideal_gaps:
+      - NO_WHATSAPP
+      - NO_OPEN_GRAPH
+    pitch_angle: simplify customer enquiries
+    keywords:
+      - marketing
+      - campaign
+  - key: automation
+    name: Business Automation & Operations
+    summary: Organize booking requests and follow-up.
+    ideal_gaps:
+      - NO_BOOKING_CTA
+      - NO_CONTACT_FORM
+    pitch_angle: route enquiries to your team
+    keywords:
+      - automation
+      - booking
+      - crm
+      - workflow
+
+email_template:
+  subject_template: An idea for {business_name}
+  body_template: |-
+    {pitch_statement}
+
+    {sender_name}
+    {company_name}
+
+    {opt_out_line}
+
+gap_rules:
+  NO_WEBSITE:
+    enabled: true
+    weight: 1
+    label: I couldn't find a website on your listing
+  NO_SSL:
+    enabled: true
+    weight: 1
+    label: Your homepage didn't load securely
+  NO_MOBILE_VIEWPORT:
+    enabled: true
+    weight: 1
+    label: Your page lacks a mobile screen setting
+  MISSING_SEO_META:
+    enabled: true
+    weight: 1
+    label: Your homepage is missing a search title or description
+  NO_H1:
+    enabled: true
+    weight: 1
+    label: I couldn't find a main heading on your homepage
+  LOW_REVIEWS:
+    enabled: true
+    weight: 1
+    label: Your listing has fewer reviews than the category median
+  NO_BOOKING_CTA:
+    enabled: true
+    weight: 1
+    label: I couldn't find a clear enquiry or booking link on your homepage
+  NO_CONTACT_FORM:
+    enabled: true
+    weight: 1
+    label: I didn't see an enquiry form on your homepage
+  NO_WHATSAPP:
+    enabled: true
+    weight: 1
+    label: I didn't see a WhatsApp chat link
+  NO_SOCIAL_LINKS:
+    enabled: true
+    weight: 1
+    label: I couldn't find links to your social profiles
+  MISSING_SOCIAL_HANDLES:
+    enabled: true
+    weight: 1
+    label: No links found for {missing_profiles}
+  SLOW_PAGE:
+    enabled: true
+    weight: 1
+    label: Your homepage took over three seconds in our check
+  NO_OPEN_GRAPH:
+    enabled: true
+    weight: 1
+    label: Your page lacks social preview tags
+  NO_STRUCTURED_DATA:
+    enabled: true
+    weight: 1
+    label: I didn't see business data marked up for search engines
+  NO_SITEMAP:
+    enabled: true
+    weight: 1
+    label: I couldn't find a sitemap at the usual address
+  NO_ROBOTS:
+    enabled: true
+    weight: 1
+    label: I couldn't find instructions for search crawlers
+
+rag_knowledge_dir: rag_knowledge/

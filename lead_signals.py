@@ -1,37 +1,11 @@
 """Shared, offline qualification. A NULL observation is never a failed check."""
 import json
-import re
 import sqlite3
 from collections import defaultdict
 from statistics import median
 
-WEB = "Website Design & Development"
-SEO = "SEO & Local Search Optimization"
-SOCIAL = "Social Media Management & Handles Setup"
-MARKETING = "Marketing Systems"
-AUTOMATION = "Business Automation & Operations"
-SERVICES = {WEB: "web_dev", SEO: "seo_growth", SOCIAL: "social_media",
-            MARKETING: "marketing", AUTOMATION: "automation"}
+from brand_profile import load_profile, render
 
-# Each statement describes only what was observed, not a claim about the whole business.
-GAPS = {
-    "NO_WEBSITE": (WEB, "I couldn't find a website on your listing", "build a mobile site with a direct enquiry link"),
-    "NO_SSL": (WEB, "Your homepage didn't load securely", "set up secure browsing for visitors"),
-    "NO_MOBILE_VIEWPORT": (WEB, "Your page lacks a mobile screen setting", "make the page easier to read on phones"),
-    "MISSING_SEO_META": (SEO, "Your homepage is missing a search title or description", "write a clearer search preview"),
-    "NO_H1": (SEO, "I couldn't find a main heading on your homepage", "highlight your core service for search visitors"),
-    "LOW_REVIEWS": (SEO, "Your listing has fewer reviews than the category median", "set up a review request after each visit"),
-    "NO_BOOKING_CTA": (AUTOMATION, "I couldn't find a clear enquiry or booking link on your homepage", "add a one-tap booking flow"),
-    "NO_CONTACT_FORM": (AUTOMATION, "I didn't see an enquiry form on your homepage", "route new enquiries straight to your team"),
-    "NO_WHATSAPP": (MARKETING, "I didn't see a WhatsApp chat link", "add click-to-chat and track enquiries"),
-    "NO_SOCIAL_LINKS": (SOCIAL, "I couldn't find links to your social profiles", "connect your profiles to your listing"),
-    "MISSING_SOCIAL_HANDLES": (SOCIAL, "I couldn't find all your social links", "make the right profiles easier for customers to find"),
-    "SLOW_PAGE": (WEB, "Your homepage took over three seconds in our check", "speed up the first view"),
-    "NO_OPEN_GRAPH": (MARKETING, "Your page lacks social preview tags", "create a branded preview for shared links"),
-    "NO_STRUCTURED_DATA": (SEO, "I didn't see business data marked up for search engines", "add searchable business details"),
-    "NO_SITEMAP": (SEO, "I couldn't find a sitemap at the usual address", "help search engines discover your pages"),
-    "NO_ROBOTS": (SEO, "I couldn't find instructions for search crawlers", "review how search engines access your site"),
-}
 CHECKS = {"has_ssl": "NO_SSL", "mobile_viewport": "NO_MOBILE_VIEWPORT",
           "has_h1": "NO_H1", "booking_cta": "NO_BOOKING_CTA",
           "has_contact_form": "NO_CONTACT_FORM", "open_graph": "NO_OPEN_GRAPH",
@@ -74,39 +48,49 @@ def qualify(row: dict, benchmark: float | None = None) -> dict:
             flags.add("MISSING_SOCIAL_HANDLES")
         if not row.get("whatsapp"):
             flags.add("NO_WHATSAPP")
-    ordered = [key for key in GAPS if key in flags]
-    matches = list(dict.fromkeys(SERVICES[GAPS[key][0]] for key in ordered))
-    points = [GAPS[key][1] for key in ordered]
-    if "MISSING_SOCIAL_HANDLES" in ordered:
-        points[ordered.index("MISSING_SOCIAL_HANDLES")] = "No links found for " + ", ".join(missing_profiles)
+    profile = load_profile()
+    company = profile["company_name"]
+    offers = profile["offer_services"]
+    rules = profile["gap_rules"]
+    ordered = [code for code, rule in rules.items() if code in flags and rule["enabled"]]
+    ordered.sort(key=lambda code: -rules[code]["weight"])
+    labels = [render(rules[code]["label"], {"missing_profiles": ", ".join(missing_profiles)}) or code
+              for code in ordered]
+    # Count a service once even if several related checks fail.
+    matches = {}
+    weights = {}
+    for index, code in enumerate(ordered):
+        for offer in offers:
+            if code in offer["ideal_gaps"]:
+                matches.setdefault(offer["key"], (offer, index))
+                weights.setdefault(offer["key"], rules[code]["weight"])
     name = row.get("name") or "there"
-    if ordered:
-        service, problem, solution = GAPS[ordered[0]]
-        problem = problem.replace("Your ", "your ", 1)
-        pitch = f"Hi {name}, {problem}. Could FORCRUX help you {solution}?"
+    if matches:
+        first, index = next(iter(matches.values()))
+        service = first["name"]
+        problem = labels[index].replace("Your ", "your ", 1).rstrip(".")
+        pitch = f"Hi {name}, {problem}. Could {company} help you {first['pitch_angle']}?"
     else:
         service = "Discovery"
-        pitch = f"Hi {name}, how are you handling new enquiries? FORCRUX can help your team follow up faster."
+        pitch = f"Hi {name}, could we discuss whether {company} can help with your current priorities?"
     if inbound:
-        interests = {WEB: r"website|web design|redesign", SEO: r"seo|local search|google maps",
-                     SOCIAL: r"social media|instagram|linkedin", MARKETING: r"marketing|campaign",
-                     AUTOMATION: r"automation|booking|crm|workflow"}
-        requested = [label for label, pattern in interests.items()
-                     if re.search(pattern, row.get("message") or "", re.I)]
+        message = (row.get("message") or "").casefold()
+        requested = [o for o in offers if any(word.casefold() in message
+                     for word in [o["name"], *o.get("keywords", [])])]
         if requested:
-            service = requested[0]
-            matches = [SERVICES[label] for label in requested]
-            points = ["Enquiry about " + label for label in requested]
+            service = requested[0]["name"]
+            matches = {o["key"]: (o, 0) for o in requested}
+            labels = ["Enquiry about " + o["name"] for o in requested]
         topic = service if requested else "your goals"
-        pitch = f"Hi {row.get('contact_name') or name}, thanks for reaching out to FORCRUX. Can we discuss {topic} and next steps?"
+        pitch = f"Hi {row.get('contact_name') or name}, thanks for reaching out to {company}. Can we discuss {topic} and next steps?"
     reviews = row.get("reviews") or 0
     score = 9 if inbound else min(10, 3 + 2 * (reviews >= 15) + (reviews >= 100)
                                   + ((row.get("rating") or 0) >= 4)
-                                  + min(3, len(matches)) + ("NO_WEBSITE" in flags))
-    return {"gap_flags": ordered, "what_they_lack": "\n".join(f"• {p}" for p in points)
+                                  + min(3, sum(weights.values())) + ("NO_WEBSITE" in ordered))
+    return {"gap_flags": ordered, "what_they_lack": "\n".join(f"• {p}" for p in labels)
             or ("Inbound enquiry. Confirm needs." if inbound else "No confirmed gaps yet."),
             "recommended_service": service, "pitch_statement": pitch,
-            "service_match": matches, "fit_score": score}
+            "service_match": list(matches), "fit_score": score}
 
 
 def save_signals(conn: sqlite3.Connection, row: dict, benchmark: float | None = None) -> dict:

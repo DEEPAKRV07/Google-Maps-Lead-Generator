@@ -78,3 +78,37 @@ proxies.txt
 cache/*.json*
 *.sqlite3-*
 database/scraper/
+
+# Private screenshots
+local_raw_proofs/
+raw_proofs/
+*_n.jpg
+
+# Keep configuration and evidence local unless explicitly public
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+secrets.*
+credentials*.json
+brand_profile.yaml
+rag_knowledge/local/
+.venv/
+.mypy_cache/
+.ruff_cache/
+database/*.sqlite3*
+database/backups/
+outputs/
+logs/
+cache/
+screenshots/
+n8n_data/
+docker_data/
+*.bak
+.DS_Store
+Thumbs.db
+*.log
+*.sqlite
+*.db-*

@@ -1,4 +1,9 @@
 import os
+import hashlib
+from threading import Lock
+from uuid import NAMESPACE_URL, uuid5
+
+from brand_profile import knowledge_dir, load_profile
 from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
@@ -9,7 +14,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, VectorParams, Filter, FieldCondition, MatchValue
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-COLLECTION_NAME = "forcrux_leads"
+COLLECTION_NAME = load_profile().get("qdrant_collection", "lead_documents")
 OLLAMA_MODEL = "nomic-embed-text"
 EMBEDDING_DIM = 768  # nomic-embed-text output dimension
 
@@ -42,7 +47,7 @@ def scrape_business_site(base_url: str, max_pages: int = 3) -> str:
     if not base_url.startswith(("http://", "https://")):
         base_url = "https://" + base_url
 
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; FORCRUXLeadBot/1.0)"}
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; LeadDeskBot/1.0)"}
     visited = set()
     to_visit = [base_url]
     domain = urlparse(base_url).netloc
@@ -110,4 +115,59 @@ def retrieve_lead_context(lead_id: int, query: str, k: int = 4) -> str:
         must=[FieldCondition(key="metadata.lead_id", match=MatchValue(value=int(lead_id)))]
     )
     docs = vector_store.similarity_search(query=query, k=k, filter=lead_filter)
+    return "\n---\n".join(doc.page_content for doc in docs)
+
+
+def knowledge_files():
+    """Return only nonempty UTF-8 text under the configured directory, never linked targets."""
+    folder = knowledge_dir()
+    if not folder.is_dir():
+        return []
+    documents = []
+    for path in sorted(folder.rglob("*")):
+        if path.suffix.lower() not in {".md", ".txt"} or path.name.lower() == "readme.md":
+            continue
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(folder.resolve()) or not path.is_file():
+                continue
+            content = path.read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeError):
+            continue
+        if content:
+            documents.append((path.relative_to(folder).as_posix(), content))
+    return documents
+
+
+_index_lock = Lock()
+_indexed_revision = None
+
+
+def index_brand_knowledge() -> str | None:
+    """Use deterministic IDs on restarts. Exclude old chunks by filtering on revision."""
+    global _indexed_revision
+    docs = knowledge_files()
+    if not docs:
+        return None
+    revision = hashlib.sha256(repr((load_profile()["company_name"], docs)).encode()).hexdigest()
+    with _index_lock:
+        if _indexed_revision != revision:
+            splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+            chunks = splitter.create_documents(
+                texts=[content for _, content in docs],
+                metadatas=[{"kind": "brand", "revision": revision} for _ in docs])
+            ids = [str(uuid5(NAMESPACE_URL, f"brand:{revision}:{i}")) for i in range(len(chunks))]
+            get_vector_store().add_documents(chunks, ids=ids)
+            _indexed_revision = revision
+    return revision
+
+
+def retrieve_brand_context(query: str, k: int = 3) -> str:
+    revision = index_brand_knowledge()
+    if not revision:
+        return ""
+    brand_filter = Filter(must=[
+        FieldCondition(key="metadata.kind", match=MatchValue(value="brand")),
+        FieldCondition(key="metadata.revision", match=MatchValue(value=revision)),
+    ])
+    docs = get_vector_store().similarity_search(query=query, k=k, filter=brand_filter)
     return "\n---\n".join(doc.page_content for doc in docs)

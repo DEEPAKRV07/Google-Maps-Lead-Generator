@@ -13,6 +13,7 @@ RUN python -m playwright install --only-shell chromium
 COPY --chmod=755 scripts/backup_sqlite.sh /usr/local/bin/backup_sqlite
 COPY database/ /srv/database/
 COPY providers/ /srv/providers/
+COPY brand_profile.example.yaml /srv/
 COPY *.py categories.txt locations.txt /srv/
 COPY agent_service/*.py ./
 COPY agent_service/outreach/*.py ./outreach/

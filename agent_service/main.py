@@ -1,15 +1,19 @@
 import json
 import logging
+import re
+from html import escape
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from migrate_and_filter import run_prefilter, ensure_columns
+from brand_profile import public_brand
 from database.upgrade import database_path
 from lead_signals import qualify, category_medians, save_signals
 from lead_store import Contact, Feedback, team, ingest, connect, add_contact, record_feedback
@@ -31,7 +35,45 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="FORCRUX Lead Enrichment Agent", version="1.1.0", lifespan=lifespan)
+docs_enabled = os.getenv("ENABLE_API_DOCS", "false").strip().lower() == "true"
+app = FastAPI(title="Lead Enrichment Agent", version="1.1.0", lifespan=lifespan,
+              openapi_url="/openapi.json" if docs_enabled else None,
+              docs_url="/docs" if docs_enabled else None,
+              redoc_url="/redoc" if docs_enabled else None)
+
+
+@app.middleware("http")
+async def secure_response(request, call_next):
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        log.error("Request failed (%s)", type(exc).__name__)
+        response = JSONResponse({"detail": "Service unavailable"}, status_code=500)
+    response.headers.update({"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                             "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    # Default validation errors can include raw form fields, URLs and credential inputs.
+    return JSONResponse({"detail": "Invalid request data"}, status_code=422)
+
+
+@app.get("/brand")
+def brand():
+    return public_brand()
+
+
+@app.get("/static/manifest.json")
+@app.get("/manifest.json")
+def web_manifest():
+    meta = public_brand()
+    manifest = json.loads((STATIC / "manifest.json").read_text(encoding="utf8"))
+    manifest.update(name=meta["app_title"], short_name=meta["short_name"], theme_color=meta["accent_color"])
+    return JSONResponse(manifest, media_type="application/manifest+json")
+
+
 app.include_router(whatsapp)
 app.include_router(email_sender.router)
 app.include_router(scraper_runner.router)
@@ -40,13 +82,15 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.get("/app")
 def team_login():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+    title = escape(public_brand()["app_title"])
+    page = (STATIC / "index.html").read_text(encoding="utf8")
+    return HTMLResponse(page.replace("<title>Lead Desk</title>", f"<title>{title}</title>"))
 
 
 @app.get("/n8n", include_in_schema=False)
 def automation_editor():
     host = os.getenv("N8N_PUBLIC_HOST")
-    if not host:
+    if not host or not re.fullmatch(r"[A-Za-z0-9.-]+", host):
         raise HTTPException(404, "Configure the automation hostname first")
     return RedirectResponse(f"https://{host}/")
 

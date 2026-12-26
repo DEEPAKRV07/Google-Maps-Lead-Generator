@@ -156,7 +156,7 @@ def run_validation_suite():
         "Address": "100 Beach Road, Puducherry",
         "Phone": "+91 98765 43210",
         "Website": "https://example-validation-business.com",
-        "Email": "contact@example-validation-business.com",
+        "Email": "validation@example.org",
         "WhatsApp": "+91 98765 43210",
         "Facebook": "https://facebook.com/valbiz",
         "Instagram": "https://instagram.com/valbiz",

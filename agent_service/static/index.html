@@ -4,22 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#132c31">
-<title>Lead desk · FORCRUX</title>
+<title>Lead Desk</title>
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" href="/static/icon.svg">
 <link rel="stylesheet" href="/static/desk.css">
 <script src="/static/desk.js" defer></script>
 </head>
 <body>
-<header><nav><img src="/static/icon.svg" alt="" width="40"><b>FORCRUX</b><span>Lead desk</span><button hidden id="lock">Lock</button></nav></header>
+<header><nav><img src="/static/icon.svg" alt="" width="40"><b id="company">Lead Desk</b><span id="shortName">Team</span><button hidden id="lock">Sign out</button></nav></header>
 <main>
 <div id="sandbox" role="status" hidden><strong>SANDBOX TEST MODE</strong>
 <span>Real email is limited to the test allowlist. WhatsApp Cloud delivery is off.</span></div>
 <form id="login">
   <img src="/static/icon.svg" alt="" width="56">
   <h1>Team access</h1>
+  <p id="tagline"></p>
   <label for="token">Shared team token</label>
-  <input id="token" type="password" required autocomplete="current-password">
+  <input id="token" type="password" required autocomplete="off">
   <button class="primary">Open lead desk →</button>
 </form>
 <p id="notice" role="status"></p>

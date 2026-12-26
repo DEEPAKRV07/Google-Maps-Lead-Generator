@@ -12,7 +12,7 @@ from lead_signals import category_medians, save_signals
 
 DB_PATH = database_path()
 
-# Categories FORCRUX does NOT want (bunk shops, tiny stalls, low-ticket local shops)
+# Default excluded categories (bunk shops, tiny stalls, low-ticket local shops)
 BLOCKED_KEYWORDS = {
     "bunk shop", "tea stall", "tea shop", "petti kadai", "pan shop",
     "xerox", "photocopy", "tailor", "puncture", "mechanic",
@@ -26,7 +26,7 @@ MIN_REVIEWS = 15
 MIN_RATING = 3.8
 
 
-def is_forcrux_relevant(
+def is_relevant(
     category: str,
     source_category: str,
     business_type: str,
@@ -58,7 +58,7 @@ def run_prefilter(conn: sqlite3.Connection) -> dict[str, int]:
     kept = skipped = 0
     for data in cursor.fetchall():
         row = dict(zip(columns, data))
-        keep = row["source"] == "WEBSITE_FORM" or is_forcrux_relevant(
+        keep = row["source"] == "WEBSITE_FORM" or is_relevant(
             row["category"], row["source_category"], row["business_type"], row["name"],
             row["website"], row["instagram"], row["facebook"], row["linkedin"] or row["youtube"]
             or row["twitter"], row["reviews"], row["rating"])

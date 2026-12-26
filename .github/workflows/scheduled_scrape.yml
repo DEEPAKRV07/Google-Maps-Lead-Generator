@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: forcrux-headless
+  group: lead-desk-headless
   cancel-in-progress: false
 
 jobs:

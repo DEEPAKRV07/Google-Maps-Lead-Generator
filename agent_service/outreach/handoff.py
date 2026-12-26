@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import PlainTextResponse
 
+from brand_profile import load_profile
 from lead_store import connect
 from outreach.providers import WhatsAppCloudProvider, whatsapp_enabled
 from rag_pipeline import get_vector_store
@@ -22,19 +23,25 @@ from rag_pipeline import get_vector_store
 router = APIRouter()
 log = logging.getLogger(__name__)
 HANDOFF = "NEEDS_HUMAN_HANDOFF"
-FAQ = {
-    "hello": "Hello from FORCRUX! How can our team help?",
-    "hi": "Hi from FORCRUX! How can our team help?",
-    "what services do you offer": "FORCRUX offers website design, local SEO, social media, marketing systems and automation.",
-    "who are you": "We are FORCRUX, a digital services team.",
-}
+
+def approved_faq() -> dict[str, str]:
+    profile = load_profile()
+    company = profile["company_name"]
+    services = ", ".join(item["name"] for item in profile["offer_services"])
+    return {
+        "hello": f"Hello from {company}! How can our team help?",
+        "hi": f"Hi from {company}! How can our team help?",
+        "what services do you offer": f"{company} offers {services}.",
+        "who are you": f"We are {company}. {profile['company_summary']}",
+    }
 
 
 def seed_faq() -> None:
     """Only questions are indexed. Approved answers always come from the local allowlist."""
+    faq = approved_faq()
     get_vector_store().add_texts(
-        texts=list(FAQ), metadatas=[{"kind": "approved_faq"} for _ in FAQ],
-        ids=[str(uuid5(NAMESPACE_URL, "forcrux:faq:" + question)) for question in FAQ],
+        texts=list(faq), metadatas=[{"kind": "approved_faq"} for _ in faq],
+        ids=[str(uuid5(NAMESPACE_URL, "lead-desk:faq:" + question)) for question in faq],
     )
 
 
@@ -47,7 +54,7 @@ def classify(text: str, kind: str = "text") -> str:
     if kind == "text" and re.search(r"\b(stop|unsubscribe|opt out|not interested|do not contact|don't contact)\b", question):
         return "CLOSED"
     # Only exact approved questions can ever reach retrieval. Mixed intent goes to humans.
-    return "FAQ" if kind == "text" and question in FAQ else HANDOFF
+    return "FAQ" if kind == "text" and question in approved_faq() else HANDOFF
 
 
 class Reply(TypedDict, total=False):
@@ -63,8 +70,9 @@ def retrieve_approved(state: Reply) -> Reply:
             key="metadata.kind", match=MatchValue(value="approved_faq"))]))
     if results:
         doc, score = results[0]
-        if score >= 0.90 and doc.page_content == question and question in FAQ:
-            return {"answer": FAQ[question]}
+        faq = approved_faq()
+        if score >= 0.90 and doc.page_content == question and question in faq:
+            return {"answer": faq[question]}
     return {"answer": ""}
 
 

@@ -17,7 +17,6 @@ from whatsapp_simulator import NUMBER, check, simulate
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = ROOT / "agent_service"
-NAME = "FORCRUX Sandbox Test Business"
 INBOX = "http://localhost:8025"
 
 
@@ -58,7 +57,8 @@ def check_email(client, lead_id, recipient, live):
         except requests.ConnectionError:
             use_mock = True
     # A new subject prevents old Mailpit messages from satisfying this run.
-    subject = "FORCRUX sandbox " + secrets.token_hex(6)
+    from brand_profile import public_brand
+    subject = public_brand()["company_name"] + " sandbox " + secrets.token_hex(6)
     with connect(write=True) as db:
         data = db.execute("SELECT ai_report_json FROM businesses WHERE id=?", (lead_id,)).fetchone()
         analysis = json.loads(data[0])
@@ -91,11 +91,13 @@ def check_email(client, lead_id, recipient, live):
 
 def run(client, live, whatsapp_only, recipient):
     import graph
+    from brand_profile import public_brand
+    company = public_brand()["company_name"]
     from lead_store import connect
 
     with connect(write=True) as db:
         lead_id = db.execute("""INSERT INTO businesses(name, source, phone, email, category, reviews, rating)
-            VALUES (?, 'SANDBOX_TEST', ?, ?, 'Dental Clinic', 142, 4.8)""", (NAME, NUMBER, recipient)).lastrowid
+            VALUES (?, 'SANDBOX_TEST', ?, ?, 'Dental Clinic', 142, 4.8)""", (company + " Sandbox Test Business", NUMBER, recipient)).lastrowid
     report("Test business", "Temporary SQLite / SANDBOX_TEST")
     if not whatsapp_only:
         filtered = client.post("/leads/filter")
@@ -105,7 +107,7 @@ def run(client, live, whatsapp_only, recipient):
         report("Lead filter", "One synthetic lead retained")
         model = Mock()
         call = model.with_structured_output.return_value.invoke
-        call.return_value = graph.OutreachDraft(subject="FORCRUX test", email_body=lead["pitch_statement"],
+        call.return_value = graph.OutreachDraft(subject=company + " test", email_body=lead["pitch_statement"],
                                                 whatsapp_hook="Sandbox WhatsApp test")
         with nullcontext() if live else patch.object(graph, "get_llm", return_value=model):
             result = client.post("/analyze-lead", json=lead).json()
@@ -124,7 +126,7 @@ def configure(live, path):
     # Keep both application dotenv loaders from reintroducing live integrations.
     os.environ.update(PYTHON_DOTENV_DISABLED="1", DATABASE_URL="sqlite:///" + str(path),
                       TEAM_ACCESS_TOKEN=secrets.token_hex(32), INGEST_API_KEY=secrets.token_hex(32),
-                      AUTO_EMAIL_ENABLED="false", AUTO_SCRAPE_ENABLED="false", ENABLE_LEAD_RAG="0",
+                      AUTO_EMAIL_ENABLED="false", AUTO_SCRAPE_ENABLED="false", ENABLE_LEAD_RAG="0", ENABLE_BRAND_RAG="0",
                       AUTO_WHATSAPP_ENABLED="false", LANGCHAIN_TRACING_V2="false", LANGSMITH_TRACING="false")
     for name in ("WHATSAPP_TOKEN", "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_API_BASE_URL"):
         os.environ.pop(name, None)
@@ -180,7 +182,7 @@ def main(whatsapp_only=False):
     logging.disable(logging.CRITICAL)  # Suppress SDK logs, including verification URLs.
     print("Channel             | Result | Verification")
     try:
-        with tempfile.TemporaryDirectory(prefix="forcrux-sandbox-") as folder:
+        with tempfile.TemporaryDirectory(prefix="lead-sandbox-") as folder:
             path = Path(folder) / "sandbox.sqlite3"
             configure(live, path)
             from fastapi.testclient import TestClient

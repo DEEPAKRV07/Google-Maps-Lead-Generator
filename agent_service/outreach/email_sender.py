@@ -13,13 +13,13 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from brand_profile import email_copy, load_profile
 from lead_store import connect, team
 from outreach import sandbox
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(team)])
-OPT_OUT = "Reply STOP / no thanks if not relevant"
 ADDRESS = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 
 
@@ -74,16 +74,20 @@ def quota(db: sqlite3.Connection) -> dict:
 
 
 def draft(row: sqlite3.Row) -> dict:
+    profile = load_profile()
+    lead = dict(row)
+    fallback = email_copy(lead, lead, profile)
+    opt_out = profile["opt_out_line"]
     try:
         report = json.loads(row["ai_report_json"] or "{}")
         copy = report.get("outreach_draft") or {}
-        subject = str(copy.get("subject") or f"An idea for {row['name']}")
-        body = str(copy.get("email_body") or row["pitch_statement"] or "").strip()
+        subject = str(copy.get("subject") or fallback["subject"])
+        body = str(copy.get("email_body") or fallback["email_body"] or "").strip()
     except (ValueError, AttributeError):
         subject, body = "", ""
     subject = " ".join(subject.split())[:180]
-    if body and not body.endswith(OPT_OUT):
-        body += "\n\n" + OPT_OUT
+    if body and not body.endswith(opt_out):
+        body += "\n\n" + opt_out
     message = {"to": (row["email"] or "").strip(), "subject": subject, "body": body}
     return {**message, "preview_id": hashlib.sha256(json.dumps(message).encode()).hexdigest()}
 
@@ -108,7 +112,7 @@ def deliver(name: str, lead_id: int, mail: dict) -> None:
         response = requests.post(
             "https://api.resend.com/emails", timeout=15, allow_redirects=False,
             headers={"Authorization": "Bearer " + os.environ["RESEND_API_KEY"],
-                     "Idempotency-Key": f"forcrux-lead-{lead_id}"},
+                     "Idempotency-Key": f"lead-desk-{lead_id}"},
             json={"from": resend_from(), "to": [mail["to"]],
                   "subject": mail["subject"], "text": mail["body"]})
         response.raise_for_status()

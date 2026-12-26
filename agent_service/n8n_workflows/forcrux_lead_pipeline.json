@@ -1,5 +1,5 @@
 {
-  "name": "forcrux_lead_pipeline",
+  "name": "Lead Desk | Qualification and alerts",
   "nodes": [
     {
       "parameters": {
@@ -29,7 +29,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": null,
-          "name": "FORCRUX Team (X-Team-Token)"
+          "name": "Lead Desk Team (X-Team-Token)"
         }
       },
       "parameters": {
@@ -75,7 +75,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": null,
-          "name": "FORCRUX Team (X-Team-Token)"
+          "name": "Lead Desk Team (X-Team-Token)"
         }
       }
     },
@@ -121,7 +121,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": null,
-          "name": "FORCRUX Team (X-Team-Token)"
+          "name": "Lead Desk Team (X-Team-Token)"
         }
       }
     },
@@ -162,7 +162,7 @@
       "parameters": {
         "resource": "message",
         "operation": "sendMessage",
-        "chatId": "<TELEGRAM_CHAT_ID>",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
         "text": "={{ (() => {\n  const lead = $json;\n  const draft = lead.outreach_draft || {};\n  const link = lead.whatsapp_url || '';\n  const hook = (draft.whatsapp_hook || '').replace('\\n' + link, '');\n  const safe = (value, limit) => {\n    const raw = String(value || 'None listed');\n    const short = raw.length > limit ? raw.slice(0, limit - 1) + '…' : raw;\n    return short.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\n  };\n  return [\n    '<b>High-fit lead #' + lead.lead_id + '</b>  ' + safe(lead.name, 160),\n    '<b>Score</b>  ' + lead.fit_score + '/10',\n    '<b>Services</b>  ' + safe((lead.service_match || []).join(', ').replaceAll('_', ' '), 180),\n    '\\n<b>What they lack</b>\\n' + safe(lead.what_they_lack, 850),\n    '\\n<b>Pitch</b>\\n' + safe(lead.pitch_statement, 400),\n    '\\n<b>WhatsApp hook</b>\\n' + safe(hook, 420),\n    link.startsWith('https://wa.me/') ? '<a href=\"' + safe(link, link.length) + '\">Open WhatsApp draft</a>' : '',\n    '\\n<b>Email subject</b>  ' + safe(draft.subject, 180),\n    '<b>Email body</b>\\n' + safe(draft.email_body, 1400)\n  ].filter(Boolean).join('\\n');\n})() }}",
         "additionalFields": {
           "parse_mode": "HTML",
@@ -181,7 +181,7 @@
       "credentials": {
         "telegramApi": {
           "id": null,
-          "name": "FORCRUX Telegram"
+          "name": "Lead Desk Telegram"
         }
       }
     },

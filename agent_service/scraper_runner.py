@@ -25,6 +25,7 @@ def run_job(job_id: int, lock: portalocker.Lock, work: Path) -> None:
     try:
         env = {k: v for k, v in os.environ.items() if k.upper() in {
             "HOME", "PATH", "TEMP", "TMP", "SYSTEMROOT", "LOCALAPPDATA", "USERPROFILE",
+            "BRAND_PROFILE_PATH", "COMPANY_NAME", "SENDER_NAME", "WEBSITE_URL",
             "LANG", "PLAYWRIGHT_BROWSERS_PATH", "CACHE_TTL_SECONDS", "PROXY_ENABLED"}}
         env.update(SCRAPER_HEADLESS="true", SCRAPER_INPUT_DIR=str(REPO_ROOT),
                    DATABASE_URL="sqlite:///" + str(database_path()))

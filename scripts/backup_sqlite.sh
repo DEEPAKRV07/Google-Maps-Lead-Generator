@@ -15,7 +15,7 @@ sqlite3 -readonly -bail "$db" ".timeout 15000" ".backup '$temp'"
 [ "$(sqlite3 -readonly "$temp" 'PRAGMA quick_check;')" = ok ]
 gzip -c "$temp" > "$temp.gz"
 gzip -t "$temp.gz"
-target="$out/forcrux-$(date -u +%Y%m%dT%H%M%SZ)-$$.sqlite3.gz"
+target="$out/lead-desk-$(date -u +%Y%m%dT%H%M%SZ)-$$.sqlite3.gz"
 mv "$temp.gz" "$target"
-find "$out" -maxdepth 1 -type f -name 'forcrux-????????T??????Z-*.sqlite3.gz' -mmin +10080 -delete
+find "$out" -maxdepth 1 -type f -name 'lead-desk-????????T??????Z-*.sqlite3.gz' -mmin +10080 -delete
 printf '%s\n' "$target"

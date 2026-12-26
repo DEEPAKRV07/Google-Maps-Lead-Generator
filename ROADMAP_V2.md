@@ -17,7 +17,7 @@ main (v1.0.0 Stable Production Tagged & Frozen)
 ├── feature/v2-dashboard     (Priority 4: Dashboard & SQLite Analytics)
 ├── feature/v2-antidetect    (Priority 5: Adaptive Delay & Fingerprint Engine)
 ├── feature/v2-proxy         (Priority 6: Optional Proxy Rotation Pool)
-└── feature/v2-ai-analysis   (Priority 7: AI Lead Need & Pitch Analysis for FORCRUX)
+└── feature/v2-ai-analysis   (Priority 7: Profile-based lead and pitch analysis)
         │
         ▼ (Merge Tested Feature Branches)
   feature/v2-enterprise (v2.0 Integration Workspace)
@@ -325,7 +325,7 @@ CREATE TABLE IF NOT EXISTS logs (
    - Optional proxy rotation pool (`PROXY_ENABLED = False` default).
 
 7. **`feature/v2-ai-analysis` (Priority #7)**:
-   - FORCRUX AI Website Need & Pitch Generator with explainable confidence scores and gap reasons.
+   - Profile-based website assessment and pitch generator with explainable confidence scores and gap reasons.
 
 ---
 

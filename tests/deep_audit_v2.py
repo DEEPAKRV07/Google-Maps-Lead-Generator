@@ -73,18 +73,18 @@ for filename, req_headers in crm_files:
     else:
         print(f"[MISSING] {filename}")
 
-# 4. FORCRUX AI Pitch Content Audit
-print("\n--- 4. FORCRUX AI PITCH REPORT CONTENT AUDIT ---")
+# 4. AI Pitch Content Audit
+print("\n--- 4. AI PITCH REPORT CONTENT AUDIT ---")
 ai_file = "outputs/ai_lead_pitches.xlsx"
 if os.path.exists(ai_file):
     try:
         df_ai = pd.read_excel(ai_file)
-        ai_cols = ["Confidence Score", "Identified Digital Gaps", "Recommended FORCRUX Pitch"]
+        ai_cols = ["Confidence Score", "Identified Digital Gaps", "Recommended Pitch"]
         valid_cols = all(c in df_ai.columns for c in ai_cols)
         status = "PASS" if (valid_cols and len(df_ai) > 0) else "FAIL"
         print(f"[{status}] ai_lead_pitches.xlsx -> {len(df_ai)} leads analyzed, AI schema valid: {valid_cols}")
         if len(df_ai) > 0:
-            sample_pitch = df_ai.iloc[0]["Recommended FORCRUX Pitch"]
+            sample_pitch = df_ai.iloc[0]["Recommended Pitch"]
             sample_gap = df_ai.iloc[0]["Identified Digital Gaps"]
             print(f"       Sample Pitch: {sample_pitch}")
             print(f"       Sample Gap: {sample_gap[:60]}...")

@@ -1,6 +1,6 @@
-# FORCRUX sandbox and production cutover
+# Lead Desk sandbox and production cutover
 
-Keep secrets in the ignored `agent_service/.env` or an equivalent deployment secret store. Use separate credentials for tests and production. Never post the values in a chat, Git history, screenshot or workflow JSON. Run the commands below from the repository root.
+Keep secrets in the ignored `agent_service/.env` or an equivalent deployment secret store. Use separate credentials for tests and production. Never post the values in a chat, Git history, screenshot or workflow JSON. Complete the [local setup](README.md#quick-start) first. Run these commands from the repository root with the agent environment activated.
 
 ## Run a local check
 
@@ -37,7 +37,7 @@ Dry runs mock Gemini and Telegram. They submit one synthetic message to [local M
 | `WHATSAPP_API_BASE_URL` | The simulator supplies a temporary loopback origin | Clear to select `https://graph.facebook.com` |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_GRAPH_VERSION` | Leave empty. The runner supplies synthetic values. | Supply a Meta token, business phone number ID and supported Graph version for Cloud |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Temporary values in the runner | Meta app secret and private verification token for Cloud |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Test bot and private chat | Dedicated FORCRUX bot and approved team group ID |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Test bot and private chat | Dedicated team bot and approved team group ID |
 | `AUTO_EMAIL_ENABLED`, `AUTO_WHATSAPP_ENABLED`, `AUTO_SCRAPE_ENABLED` | `false` | Leave `false` until separately approved |
 | `WHATSAPP_AUTO_REPLY` | `0` | Keep `0` until the approved FAQ index is ready and reviewed |
 

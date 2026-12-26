@@ -11,8 +11,9 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from migrate_and_filter import is_forcrux_relevant
+from migrate_and_filter import is_relevant
 from main import app
+from brand_profile import EXAMPLE, load_profile
 from outreach import handoff
 from outreach.providers import WhatsAppDraftProvider
 from lead_signals import qualify
@@ -21,6 +22,9 @@ from lead_signals import qualify
 @pytest.fixture(autouse=True)
 def offline(tmp_path, monkeypatch):
     global client
+    monkeypatch.setenv("BRAND_PROFILE_PATH", str(EXAMPLE))
+    for key in ("COMPANY_NAME", "SENDER_NAME", "WEBSITE_URL", "ENABLE_BRAND_RAG"):
+        monkeypatch.delenv(key, raising=False)
     path = tmp_path / "test.sqlite3"
     monkeypatch.setenv("DATABASE_URL", "sqlite:///" + str(path))
     # Existing provider tests exercise production paths with all transports blocked.
@@ -41,9 +45,9 @@ def offline(tmp_path, monkeypatch):
         yield path
 
 
-# --- 1. FORCRUX Pre-Filter Tests ---
+# --- 1. Lead Pre-Filter Tests ---
 def test_prefilter_skips_bunk_shop():
-    assert is_forcrux_relevant(
+    assert is_relevant(
         category="Bunk Shop",
         source_category="Small Shop",
         business_type="Retail",
@@ -58,7 +62,7 @@ def test_prefilter_skips_bunk_shop():
 
 
 def test_prefilter_skips_low_signal_business():
-    assert is_forcrux_relevant(
+    assert is_relevant(
         category="Bakery",
         source_category="Food",
         business_type="Local",
@@ -73,7 +77,7 @@ def test_prefilter_skips_low_signal_business():
 
 
 def test_prefilter_keeps_strong_lead_without_website():
-    assert is_forcrux_relevant(
+    assert is_relevant(
         category="Dental Clinic",
         source_category="Healthcare",
         business_type="Clinic",
@@ -88,7 +92,7 @@ def test_prefilter_keeps_strong_lead_without_website():
 
 
 def test_prefilter_keeps_lead_with_website():
-    assert is_forcrux_relevant(
+    assert is_relevant(
         category="Interior Design",
         source_category="Services",
         business_type="Studio",
@@ -187,7 +191,7 @@ def test_pitch_and_draft():
     result = qualify({"name": "Studio", "website": "http://example.org", "has_ssl": 0,
                       "meta_description": "", "page_title": "Studio", "booking_cta": 0})
     assert {"NO_SSL", "MISSING_SEO_META", "NO_WHATSAPP", "NO_BOOKING_CTA"} <= set(result["gap_flags"])
-    assert "Studio" in result["pitch_statement"] and "FORCRUX" in result["pitch_statement"]
+    assert "Studio" in result["pitch_statement"] and load_profile()["company_name"] in result["pitch_statement"]
     assert qualify({"website": "https://example.org"})["gap_flags"] == []
     provider = WhatsAppDraftProvider()
     assert provider.send("+1 202-555-0112", "Hi & /?") == "https://wa.me/12025550112?text=Hi%20%26%20%2F%3F"
@@ -310,7 +314,7 @@ def test_n8n_pipeline_export():
         assert node["type"] == "n8n-nodes-base.httpRequest"
         assert (params["method"], params["url"]) == (method, "http://agent_service:8000" + endpoint)
         assert (params["authentication"], params["genericAuthType"]) == ("genericCredentialType", "httpHeaderAuth")
-        assert node["credentials"] == {"httpHeaderAuth": {"id": None, "name": "FORCRUX Team (X-Team-Token)"}}
+        assert node["credentials"] == {"httpHeaderAuth": {"id": None, "name": "Lead Desk Team (X-Team-Token)"}}
         assert not {"sendHeaders", "headerParameters", "jsonHeaders", "sendQuery"} & params.keys()
     assert nodes["Analyze Lead"]["parameters"]["jsonBody"] == "={{ $json }}"
     assert nodes["Split Out"]["type"] == "n8n-nodes-base.splitOut"
@@ -321,8 +325,8 @@ def test_n8n_pipeline_export():
     assert gate["operator"] == {"type": "boolean", "operation": "equals"}
     alert = nodes[path[-1]]
     assert alert["type"] == "n8n-nodes-base.telegram"
-    assert alert["credentials"] == {"telegramApi": {"id": None, "name": "FORCRUX Telegram"}}
-    assert alert["parameters"]["chatId"] == "<TELEGRAM_CHAT_ID>"
+    assert alert["credentials"] == {"telegramApi": {"id": None, "name": "Lead Desk Telegram"}}
+    assert alert["parameters"]["chatId"] == "YOUR_TELEGRAM_CHAT_ID"
     for field in ("fit_score", "service_match", "what_they_lack", "pitch_statement",
                   "whatsapp_hook", "subject", "email_body", "whatsapp_url"):
         assert field in alert["parameters"]["text"]
@@ -397,7 +401,7 @@ def test_resend_auto_and_daily_limit(monkeypatch, offline):
     assert client.get("/automation/status").json()["email_quota"] == {"used": 1, "limit": 1}
     post.assert_called_once()
     assert post.call_args.args == ("https://api.resend.com/emails",)
-    assert post.call_args.kwargs["headers"]["Idempotency-Key"] == f"forcrux-lead-{lead}"
+    assert post.call_args.kwargs["headers"]["Idempotency-Key"] == f"lead-desk-{lead}"
     assert post.call_args.kwargs["json"]["to"] == ["sales@example.org"]
     with sqlite3.connect(offline) as db:
         assert db.execute("SELECT status,reserved FROM email_attempts WHERE lead_id=?", (other,)).fetchone() == (
@@ -501,14 +505,14 @@ def test_optional_daily_workflow():
                          r"(?:TEAM_ACCESS_TOKEN|INGEST_API_KEY|TELEGRAM_BOT_TOKEN)\s*=\s*\S+", raw)
     for n in nodes.values():
         if n["type"].endswith(".httpRequest"):
-            assert n["credentials"] == {"httpHeaderAuth": {"id": None, "name": "FORCRUX Team (X-Team-Token)"}}
+            assert n["credentials"] == {"httpHeaderAuth": {"id": None, "name": "Lead Desk Team (X-Team-Token)"}}
             p = n["parameters"]
             assert p["authentication"] == "genericCredentialType" and p["genericAuthType"] == "httpHeaderAuth"
             assert p["url"].lstrip("=").startswith("http://agent_service:8000/")
             assert not {"sendHeaders", "headerParameters", "jsonHeaders", "sendQuery"} & p.keys()
     telegram = nodes["Send a text message"]
-    assert telegram["parameters"]["chatId"] == "<TELEGRAM_CHAT_ID>"
-    assert telegram["credentials"] == {"telegramApi": {"id": None, "name": "FORCRUX Telegram"}}
+    assert telegram["parameters"]["chatId"] == "YOUR_TELEGRAM_CHAT_ID"
+    assert telegram["credentials"] == {"telegramApi": {"id": None, "name": "Lead Desk Telegram"}}
     edges = {(name, i, item["node"]) for name, branches in workflow["connections"].items()
              for i, group in enumerate(branches["main"]) for item in group}
     assert all(a in nodes and b in nodes for a, _, b in edges)
@@ -761,3 +765,168 @@ def test_grouped_gmail_app_password(monkeypatch, gmail):
     assert send_request(submit().json()["lead_id"], approved_by_team=True) == "SENT"
     gmail.return_value.__enter__.return_value.login.assert_called_once_with("sender@example.org", compact)
     assert os.environ["GMAIL_APP_PASSWORD"] == grouped
+
+
+@pytest.fixture
+def solar(tmp_path, monkeypatch):
+    path = tmp_path / "solar.yaml"
+    config = {
+        "company_name": "Example Solar",
+        "company_summary": "We assess roof space.",
+        "sender_name": "Project team",
+        "website_url": "https://example.org",
+        "tagline": "Cleaner energy",
+        "branding": {"app_title": "Solar & Storage", "short_name": "Solar", "accent_color": "#aabbcc"},
+        "offer_services": [{"key": "roof", "name": "Roof survey", "summary": "Check suitability.",
+                            "ideal_gaps": ["NO_CONTACT_FORM"], "pitch_angle": "schedule a survey",
+                            "keywords": ["panels"]}],
+        "gap_rules": {"NO_SSL": {"enabled": False},
+                      "NO_CONTACT_FORM": {"weight": 3, "label": "No survey form"}},
+        "opt_out_line": "Reply stop to opt out.",
+        "email_template": {"subject_template": "{business_name} {city} {unknown}",
+                           "body_template": "{sender_name} | {company_name} | {website_url}\n"
+                                            "{gap_summary} / {recommended_service}\n{opt_out_line}"},
+        "rag_knowledge_dir": str(tmp_path / "notes"),
+    }
+    path.write_text(json.dumps(config), encoding="utf8")
+    monkeypatch.setenv("BRAND_PROFILE_PATH", str(path))
+    return path
+
+
+def test_profile_precedence(tmp_path, monkeypatch):
+    import brand_profile as brand
+
+    monkeypatch.delenv("BRAND_PROFILE_PATH")
+    monkeypatch.setattr(brand, "ROOT", tmp_path)
+    assert brand.profile_path() == EXAMPLE
+    assert load_profile()["company_name"] == "Acme Growth Studio"
+    (tmp_path / "brand_profile.yaml").write_text("company_name: Studio")
+    assert load_profile()["company_name"] == "Studio"
+    monkeypatch.setenv("BRAND_PROFILE_PATH", str(EXAMPLE))
+    assert load_profile()["company_name"] == "Acme Growth Studio"
+    for key in ("company_name", "sender_name", "website_url"):
+        monkeypatch.setenv(key.upper(), "override")
+        assert load_profile()[key] == "override"
+    monkeypatch.setenv("BRAND_PROFILE_PATH", str(tmp_path / "absent.yaml"))
+    with pytest.raises(ValueError, match="BRAND_PROFILE_PATH"):
+        load_profile()
+
+
+def test_custom_rules_and_inbound_matching(solar):
+    lead = {"website": "http://example.org", "has_ssl": 0, "has_contact_form": 0}
+    result = qualify(lead)
+    assert result["fit_score"] == 6 and result["gap_flags"] == ["NO_CONTACT_FORM"]
+    assert "No survey form" in result["what_they_lack"]
+    assert "schedule a survey" in result["pitch_statement"]
+    assert result["service_match"] == ["roof"]
+    assert qualify({**lead, "has_contact_form": None})["fit_score"] == 3
+    inbound = qualify({"source": "WEBSITE_FORM", "message": "Tell me about panels."})
+    assert inbound["recommended_service"] == "Roof survey"
+    assert "Example Solar offers Roof survey" in handoff.approved_faq()["what services do you offer"]
+
+
+def test_safe_template_and_preview(solar):
+    from brand_profile import render
+    from outreach.email_sender import draft
+
+    assert render("{company_name.__class__}", {"company_name": "test"}) == ""
+    assert render("{sender[0]}", {}) == ""
+    assert render("{unclosed", {}) == ""
+    lead = {"name": "South\r\nClinic", "location": "City, District", "website": "https://example.org",
+            "has_contact_form": 0, "ai_report_json": "{}", "email": "test@example.org"}
+    preview = draft({**lead, **qualify(lead)})
+    assert preview["subject"] == "South Clinic City"
+    assert "Project team | Example Solar | https://example.org" in preview["body"]
+    assert "No survey form / Roof survey" in preview["body"]
+    assert preview["body"].count("Reply stop to opt out.") == 1
+
+
+def test_custom_agent_prompt_and_local_fallback(solar, monkeypatch):
+    import graph
+
+    lead = {"name": "Demo", "source": "WEBSITE_FORM", "message": "panels"}
+    state = {**lead, "signals": qualify(lead), "rag_context": "public details"}
+    assert "Roof survey" in graph.writer_node(state)["outreach_draft"]["email_body"]
+    monkeypatch.setenv("GEMINI_API_KEY", secrets.token_hex(16))
+    llm = Mock()
+    monkeypatch.setattr(graph, "get_llm", lambda: llm)
+    invoke = llm.with_structured_output.return_value.invoke
+    invoke.return_value = graph.OutreachDraft(subject="Review", email_body="Draft", whatsapp_hook="")
+    result = graph.writer_node(state)
+    prompt = invoke.call_args.args[0]
+    assert all(term in prompt for term in ("Example Solar", "We assess roof space.", "Check suitability."))
+    assert result["draft_provider"] == "gemini"
+    assert result["outreach_draft"]["email_body"].endswith(load_profile()["opt_out_line"])
+
+
+def test_public_brand_and_manifest(solar, monkeypatch):
+    public = client.get("/brand").json()
+    assert public == {"company_name": "Example Solar", "app_title": "Solar & Storage",
+                      "accent_color": "#aabbcc", "short_name": "Solar", "tagline": "Cleaner energy"}
+    assert "<title>Solar &amp; Storage</title>" in client.get("/app").text
+    manifest = client.get("/manifest.json").json()
+    assert manifest == client.get("/static/manifest.json").json()
+    assert manifest["name"] == public["app_title"] and manifest["theme_color"] == "#aabbcc"
+    secret = secrets.token_hex(8)
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", secret)
+    config = json.loads(solar.read_text())
+    config.update(company_name="test@example.org", tagline="private " + secret)
+    config["branding"]["app_title"] = "/tmp/private"
+    solar.write_text(json.dumps(config), encoding="utf8")
+    for path in ("/brand", "/app", "/manifest.json"):
+        assert all(v not in client.get(path).text for v in (secret, "test@example.org", "/tmp/private"))
+
+
+def test_security_headers_and_safe_errors(monkeypatch, caplog):
+    import main
+
+    sentinel = secrets.token_hex()
+    for path in ("/health", "/brand", "/app", "/leads/pending", "/static/desk.js", "/webhooks/whatsapp"):
+        response = client.get(path)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+    assert client.get("/leads/pending", headers={"X-Team-Token": sentinel}).status_code == 401
+    for path in ("/outreach/send-email", "/webhooks/contact-form"):
+        response = client.post(path, json={"private": sentinel}, headers={"X-API-Key": os.environ["INGEST_API_KEY"]})
+        assert response.status_code == 422 and sentinel not in response.text
+    monkeypatch.setattr(main, "public_brand", Mock(side_effect=ValueError(sentinel)))
+    failure = client.get("/brand")
+    assert failure.status_code == 500 and sentinel not in failure.text + caplog.text
+    if not main.docs_enabled:
+        assert all(client.get(path).status_code == 404 for path in ("/docs", "/redoc", "/openapi.json"))
+
+
+def test_private_session_and_network_only_worker():
+    static = Path(__file__).parent / "static"
+    script = (static / "desk.js").read_text(encoding="utf8")
+    assert 'token = ""' in script and "clearSession()" in script
+    assert '"X-Team-Token": token' in script
+    assert not re.search(r"console\.|localStorage|sessionStorage|[?&]token=|\.innerHTML|sourceMappingURL", script)
+    assert "cache" not in re.sub(r"//.*", "", (static / "sw.js").read_text(encoding="utf8"))
+
+
+def test_knowledge_revisions_and_missing_directory(solar, monkeypatch):
+    import rag_pipeline as rag
+
+    store = Mock()
+    monkeypatch.setattr(rag, "get_vector_store", lambda: store)
+    monkeypatch.setattr(rag, "_indexed_revision", None)
+    assert rag.retrieve_brand_context("survey") == ""
+    folder = Path(load_profile()["rag_knowledge_dir"])
+    (folder / "local").mkdir(parents=True)
+    for filename in ("README.md", "private.yaml", "blank.txt"):
+        (folder / filename).write_text("\n" if filename == "blank.txt" else "ignored")
+    assert rag.index_brand_knowledge() is None and not store.add_documents.called
+    (folder / "service.md").write_text("A roof survey")
+    (folder / "local" / "details.txt").write_text("Reviewed text")
+    first = rag.index_brand_knowledge()
+    assert first and len(store.add_documents.call_args.kwargs["ids"]) == 2
+    store.similarity_search.return_value = [Mock(page_content="Reviewed text")]
+    assert rag.retrieve_brand_context("survey") == "Reviewed text"
+    assert store.add_documents.call_count == 1
+    filters = store.similarity_search.call_args.kwargs["filter"].must
+    assert {f.key: f.match.value for f in filters} == {"metadata.kind": "brand", "metadata.revision": first}
+    (folder / "service.md").write_text("New version")
+    assert rag.index_brand_knowledge() != first and store.add_documents.call_count == 2
